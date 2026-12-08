@@ -1,0 +1,53 @@
+package com.m3.chargemonitor
+
+import kotlin.math.abs
+import kotlin.math.max
+
+/** Calculs purs, sans dépendance Android. */
+object ChargeMath {
+    /** Capacité utilisée si Android ne donne pas le compteur de charge (Galaxy A16 : 5 000 mAh). */
+    const val FALLBACK_CAPACITY_MAH = 5000f
+
+    /** Seuil à partir duquel la charge ralentit (phase tension constante). */
+    const val TAPER_START = 0.80f
+
+    /** Part du courant "rapide" conservée en moyenne entre 80 % et 100 %. À calibrer sur l'A16. */
+    const val TAPER_FACTOR = 0.40f
+
+    /** Part du courant observé conservée en moyenne pour finir la charge quand on est déjà au-delà de 80 %. */
+    const val TAIL_FACTOR_ABOVE_80 = 0.60f
+
+    /** Android renvoie CURRENT_NOW en µA ou en mA selon les appareils : on normalise en mA (valeur absolue). */
+    fun normalizeCurrentMa(raw: Long): Float {
+        if (raw == Long.MIN_VALUE) return 0f
+        val a = abs(raw).toFloat()
+        return if (a > 20_000f) a / 1000f else a
+    }
+
+    fun watts(currentMa: Float, voltageMv: Int): Float = currentMa / 1000f * (voltageMv / 1000f)
+
+    fun speedPercentPerHour(currentMa: Float, capacityMah: Float): Float =
+        if (capacityMah <= 0f) 0f else currentMa / capacityMah * 100f
+
+    /** Estimation de la capacité totale à partir du compteur de charge (µAh) et du niveau. */
+    fun capacityMah(chargeCounterUah: Long, level: Int): Float {
+        if (chargeCounterUah <= 0L || level < 10) return FALLBACK_CAPACITY_MAH
+        return chargeCounterUah / 1000f / (level / 100f)
+    }
+
+    /** Temps restant estimé (ms), ou null si le courant est trop faible pour estimer. */
+    fun etaMs(level: Int, capacityMah: Float, rateMa: Float): Long? {
+        if (level >= 100) return 0L
+        if (rateMa < 100f || capacityMah <= 0f) return null
+        val now = capacityMah * level / 100f
+        val knee = capacityMah * TAPER_START
+        val hours = if (now < knee) {
+            (knee - now) / rateMa + (capacityMah - knee) / (rateMa * TAPER_FACTOR)
+        } else {
+            (capacityMah - now) / (rateMa * TAIL_FACTOR_ABOVE_80)
+        }
+        return (hours * 3_600_000f).toLong()
+    }
+
+    fun clampPositive(v: Float) = max(0f, v)
+}

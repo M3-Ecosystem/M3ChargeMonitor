@@ -1,0 +1,264 @@
+package com.m3.chargemonitor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.m3.designsystem.theme.ReadYouShape
+import kotlin.math.max
+
+@Composable
+fun ChargeScreen(s: ChargeState) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.background, contentColor = cs.onBackground, modifier = Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Box(Modifier.height(56.dp), contentAlignment = Alignment.CenterStart) {
+                Text("M3 Charge Monitor", style = MaterialTheme.typography.titleLarge)
+            }
+            Hero(s)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard(
+                    label = "Pic de la session",
+                    value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "—",
+                    unit = "W",
+                    sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
+                    modifier = Modifier.weight(1f)
+                )
+                StatCard(
+                    label = "Vitesse de charge",
+                    value = if (s.charging) "%.0f".format(s.speedPercentPerHour) else "—",
+                    unit = "%/h",
+                    sub = if (s.charging) "≈ %.0f mAh/min".format(s.speedMahPerMin) else " ",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            EtaCard(s)
+            Spacer(Modifier.height(12.dp))
+            GraphCard(s)
+        }
+    }
+}
+
+@Composable
+private fun Hero(s: ChargeState) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = cs.surfaceContainerHigh,
+        contentColor = cs.onSurface,
+        shape = ReadYouShape.largeCard,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, shape = ReadYouShape.pill) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (s.charging) Color(0xFF6CDC84) else cs.outline)
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        if (s.charging) "En charge · ${s.level} %" else "Non branché · ${s.level} %",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Puissance actuelle", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface.copy(alpha = 0.75f))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (s.charging) Format.watts(s.watts) else "—",
+                    fontSize = 84.sp, lineHeight = 90.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp
+                )
+                Text(" W", fontSize = 32.sp, modifier = Modifier.padding(bottom = 14.dp))
+            }
+            Box(
+                Modifier
+                    .padding(top = 18.dp)
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(CircleShape)
+                    .background(cs.background)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth((s.level / 100f).coerceIn(0f, 1f))
+                        .clip(CircleShape)
+                        .background(cs.primary)
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                val small = MaterialTheme.typography.bodySmall
+                Text(if (s.capacityMah > 0) "${s.chargedMah} mAh" else " ", style = small)
+                Text(if (s.capacityMah > 0) "${s.capacityMah} mAh" else " ", style = small)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, unit: String, sub: String, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = modifier) {
+        Column(Modifier.padding(16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                Text(" $unit", fontSize = 14.sp, modifier = Modifier.padding(bottom = 4.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun EtaCard(s: ChargeState) {
+    val cs = MaterialTheme.colorScheme
+    val now = System.currentTimeMillis()
+    val value = when {
+        !s.charging -> "—"
+        s.etaMs != null -> Format.clock(now + s.etaMs)
+        else -> "…"
+    }
+    val unit = if (s.charging && s.etaMs != null) "dans ${Format.duration(s.etaMs)}" else ""
+    val sub = when {
+        !s.charging -> "Branche un chargeur pour démarrer la mesure"
+        else -> buildList {
+            s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
+            if (s.level < 80) add("ralentissement prévu après 80 %")
+        }.joinToString(" · ").ifEmpty { "Calcul en cours" }
+    }
+    Surface(
+        color = cs.secondaryContainer,
+        contentColor = cs.onSecondaryContainer,
+        shape = ReadYouShape.card,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Fin de charge estimée", style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer.copy(alpha = 0.75f))
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                if (unit.isNotEmpty()) Text(" $unit", fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer.copy(alpha = 0.75f))
+        }
+    }
+}
+
+@Composable
+private fun GraphCard(s: ChargeState) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Puissance au fil de la session", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            val samples = s.samples
+            if (!s.charging || samples.size < 2) {
+                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (s.charging) "En attente de mesures…" else "La courbe apparaît pendant la charge",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
+                }
+            } else {
+                PowerChart(s, cs.primary, cs.tertiary, cs.surfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val st = MaterialTheme.typography.labelSmall
+                    val t0 = samples.first().timeMs
+                    val t1 = samples.last().timeMs
+                    Text(Format.clock(t0), style = st, color = cs.onSurfaceVariant)
+                    Text(Format.clock((t0 + t1) / 2), style = st, color = cs.onSurfaceVariant)
+                    Text("maintenant", style = st, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PowerChart(s: ChargeState, primary: Color, tertiary: Color, grid: Color) {
+    val samples = s.samples
+    Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+        val w = size.width
+        val h = size.height
+        val pad = 8.dp.toPx()
+        val top = samples.maxOf { it.watts }
+        val maxW = max(10f, max(s.peakWatts, top)) * 1.15f
+        val t0 = samples.first().timeMs
+        val span = max(1L, samples.last().timeMs - t0).toFloat()
+        fun pt(x: Sample) = Offset((x.timeMs - t0) / span * w, h - pad - (x.watts / maxW) * (h - 2 * pad))
+
+        for (i in 0..2) {
+            val y = pad + (h - 2 * pad) * i / 2f
+            drawLine(grid, Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx())
+        }
+
+        val stride = max(1, samples.size / 120)
+        val pts = samples.filterIndexed { i, _ -> i % stride == 0 || i == samples.lastIndex }.map { pt(it) }
+        val line = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 1 until pts.size) {
+                val a = pts[i - 1]; val b = pts[i]; val cx = (a.x + b.x) / 2f
+                cubicTo(cx, a.y, cx, b.y, b.x, b.y)
+            }
+        }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(pts.last().x, h)
+            lineTo(pts.first().x, h)
+            close()
+        }
+        drawPath(fill, Brush.verticalGradient(listOf(primary.copy(alpha = 0.35f), Color.Transparent)))
+        drawPath(line, primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+
+        val peakSample = samples.maxBy { it.watts }
+        drawCircle(tertiary, radius = 5.dp.toPx(), center = pt(peakSample))
+        drawCircle(primary, radius = 6.dp.toPx(), center = pts.last())
+    }
+}

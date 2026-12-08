@@ -1,0 +1,3 @@
+[submodule "m3ds"]
+	path = m3ds
+	url = https://github.com/M3-Ecosystem/M3DesignSystem.git
