@@ -2,4 +2,6 @@
 <resources>
     <color name="window_bg">#FFEFF5EF</color>
     <color name="ic_background">#FF22304C</color>
+    <color name="widget_bg">#FFB2C3B0</color>
+    <color name="widget_fg">#FF22304C</color>
 </resources>

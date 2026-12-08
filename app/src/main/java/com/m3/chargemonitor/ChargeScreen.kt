@@ -34,46 +34,82 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.m3.designsystem.components.M3Switch
 import com.m3.designsystem.theme.ReadYouShape
 import kotlin.math.max
 
 @Composable
-fun ChargeScreen(s: ChargeState) {
+fun ChargeScreen(
+    s: ChargeState,
+    label: String,
+    onPickLabel: () -> Unit,
+    autoStart: Boolean,
+    onAutoStart: (Boolean) -> Unit,
+) {
+    ScreenFrame("M3 Charge Monitor") {
+        Hero(s)
+        Spacer(Modifier.height(12.dp))
+        ChargerCard(label, onPickLabel)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard(
+                label = "Pic de la session",
+                value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "—",
+                unit = "W",
+                sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                label = "Vitesse de charge",
+                value = if (s.charging) "%.0f".format(s.speedPercentPerHour) else "—",
+                unit = "%/h",
+                sub = if (s.charging) "≈ %.0f mAh/min".format(s.speedMahPerMin) else " ",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        EtaCard(s)
+        Spacer(Modifier.height(12.dp))
+        GraphCard(s)
+        Spacer(Modifier.height(12.dp))
+        AutoStartCard(autoStart, onAutoStart)
+    }
+}
+
+@Composable
+private fun ChargerCard(label: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(color = cs.background, contentColor = cs.onBackground, modifier = Modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp)
-        ) {
-            Box(Modifier.height(56.dp), contentAlignment = Alignment.CenterStart) {
-                Text("M3 Charge Monitor", style = MaterialTheme.typography.titleLarge)
-            }
-            Hero(s)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(
-                    label = "Pic de la session",
-                    value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "—",
-                    unit = "W",
-                    sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
-                    modifier = Modifier.weight(1f)
-                )
-                StatCard(
-                    label = "Vitesse de charge",
-                    value = if (s.charging) "%.0f".format(s.speedPercentPerHour) else "—",
-                    unit = "%/h",
-                    sub = if (s.charging) "≈ %.0f mAh/min".format(s.speedMahPerMin) else " ",
-                    modifier = Modifier.weight(1f)
+    Surface(
+        onClick = onClick,
+        color = cs.surfaceContainer, contentColor = cs.onSurface,
+        shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Chargeur et câble utilisés", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text(
+                    if (label.isEmpty()) "Non défini · touche pour nommer" else label,
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            EtaCard(s)
-            Spacer(Modifier.height(12.dp))
-            GraphCard(s)
+            Text("Modifier", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+        }
+    }
+}
+
+@Composable
+private fun AutoStartCard(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Démarrage automatique", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(
+                    "Lance la mesure dès que tu branches le chargeur. Android peut demander d'ignorer l'optimisation de batterie pour l'app.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+            }
+            M3Switch(checked = checked, onCheckedChange = onChange)
         }
     }
 }
@@ -171,8 +207,9 @@ private fun EtaCard(s: ChargeState) {
         !s.charging -> "Branche un chargeur pour démarrer la mesure"
         fromAndroid -> "Estimation Android (mesures insuffisantes)"
         else -> buildList {
+            if (s.etaLearned) add("affinée par ${s.learnedSessions} session" + if (s.learnedSessions > 1) "s" else "")
             s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
-            if (s.level < 80) add("ralentissement prévu après 80 %")
+            if (s.level < 80 && !s.etaLearned) add("ralentissement prévu après 80 %")
         }.joinToString(" · ").ifEmpty { "Calcul en cours" }
     }
     Surface(

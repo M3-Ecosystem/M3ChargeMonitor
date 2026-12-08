@@ -40,10 +40,12 @@ class ChargeService : Service() {
                     val s = ChargeMonitor.state.value
                     if (!s.charging) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
+                        if (Prefs.autoStart(applicationContext)) AutoStart.schedule(applicationContext)
                         stopSelf()
                         break
                     }
                     nm.notify(NOTIFICATION_ID, buildNotification(s))
+                    ChargeWidget.update(applicationContext)
                     delay(2000)
                 }
             }

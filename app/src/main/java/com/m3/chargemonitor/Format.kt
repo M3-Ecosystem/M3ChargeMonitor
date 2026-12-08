@@ -13,3 +13,14 @@ object Format {
         return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
     }
 }
+
+fun Format.date(ms: Long): String =
+    SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault()).format(Date(ms))
+
+/** Type de branchement (EXTRA_PLUGGED d'Android). */
+fun Format.plug(type: Int): String = when {
+    type and 4 != 0 -> "sans fil"
+    type and 2 != 0 -> "USB"
+    type and 1 != 0 -> "secteur"
+    else -> ""
+}

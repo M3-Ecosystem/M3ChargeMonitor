@@ -49,5 +49,34 @@ object ChargeMath {
         return (hours * 3_600_000f).toLong()
     }
 
+    /** Nombre de tranches de 5 % utilisées pour apprendre la courbe de charge. */
+    const val BUCKETS = 20
+
+    fun bucketOf(level: Int): Int = (level / 5).coerceIn(0, BUCKETS - 1)
+
+    /**
+     * Estimation à partir du profil appris : somme, tranche par tranche, du temps nécessaire.
+     * Le profil est mis à l'échelle selon le courant actuel (un chargeur plus ou moins puissant que d'habitude).
+     * Retourne null si le profil ne couvre pas la tranche actuelle.
+     */
+    fun etaFromProfile(level: Int, capacityMah: Float, rateMa: Float, profile: FloatArray): Long? {
+        if (level >= 100) return 0L
+        if (rateMa < 100f || capacityMah <= 0f) return null
+        val cur = bucketOf(level)
+        val ref = profile[cur]
+        if (ref <= 0f) return null
+        val scale = (rateMa / ref).coerceIn(0.3f, 3f)
+        var hours = 0f
+        var last = ref
+        for (b in cur until BUCKETS) {
+            val known = profile[b]
+            val ma = if (known > 0f) known else last * (if (b >= 16) 0.8f else 1f)
+            last = ma
+            val fraction = if (b == cur) ((b + 1) * 5 - level) / 100f else 0.05f
+            hours += capacityMah * fraction / (ma * scale)
+        }
+        return (hours * 3_600_000f).toLong()
+    }
+
     fun clampPositive(v: Float) = max(0f, v)
 }
