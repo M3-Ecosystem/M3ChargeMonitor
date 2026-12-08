@@ -58,16 +58,16 @@ fun ChargeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard(
                 label = "Pic de la session",
-                value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "—",
+                value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "0,0",
                 unit = "W",
                 sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
                 modifier = Modifier.weight(1f)
             )
             StatCard(
                 label = "Vitesse de charge",
-                value = if (s.charging) "%.0f".format(s.speedPercentPerHour) else "—",
+                value = if (s.charging) "%.0f".format(s.speedPercentPerHour) else "0",
                 unit = "%/h",
-                sub = if (s.charging) "≈ %.0f mAh/min".format(s.speedMahPerMin) else " ",
+                sub = if (s.charging) "≈ %.0f mAh/min".format(s.speedMahPerMin) else "≈ 0 mAh/min",
                 modifier = Modifier.weight(1f)
             )
         }
@@ -116,7 +116,7 @@ private fun AutoStartCard(
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Démarrage automatique", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text(
-                        "Garde une petite notification discrète en veille pour détecter le branchement, même app fermée.",
+                        "Détecte le branchement même app fermée. La notification n'apparaît que pendant la charge.",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                     )
                 }
@@ -224,7 +224,7 @@ private fun EtaCard(s: ChargeState) {
     val eta = s.etaMs ?: s.androidEtaMs
     val fromAndroid = s.etaMs == null && s.androidEtaMs != null
     val value = when {
-        !s.charging -> "—"
+        !s.charging -> "Pas de charge"
         eta != null -> Format.clock(now + eta)
         else -> "…"
     }

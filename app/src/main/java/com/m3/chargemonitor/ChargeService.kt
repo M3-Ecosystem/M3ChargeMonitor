@@ -100,7 +100,12 @@ class ChargeService : Service() {
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_CHARGE, "Charge en cours", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_WATCH, "Veille (en attente du chargeur)", NotificationManager.IMPORTANCE_MIN))
+        nm.deleteNotificationChannel("watch") // ancien canal de veille (visible)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WATCH, "Veille (masquée)", NotificationManager.IMPORTANCE_NONE).apply {
+                description = "Notification de veille, masquée par défaut. Active-la pour voir que l'app attend le chargeur."
+            }
+        )
     }
 
     private fun buildNotification(s: ChargeState, watch: Boolean): Notification {
@@ -128,7 +133,7 @@ class ChargeService : Service() {
 
     private companion object {
         const val CHANNEL_CHARGE = "charge"
-        const val CHANNEL_WATCH = "watch"
+        const val CHANNEL_WATCH = "watch_hidden"
         const val NOTIFICATION_ID = 1
         const val CHARGING_MS = 2_000L
         const val IDLE_MS = 300_000L
