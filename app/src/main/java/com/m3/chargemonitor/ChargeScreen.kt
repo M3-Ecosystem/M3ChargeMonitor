@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -143,13 +144,18 @@ private fun AutoStartCard(
 @Composable
 private fun Hero(s: ChargeState) {
     val cs = MaterialTheme.colorScheme
+    // Proportions d'une carte bancaire (ISO/IEC 7810 ID-1 : 85,6 × 54 mm ≈ 1,586).
     Surface(
         color = cs.surfaceContainerHigh,
         contentColor = cs.onSurface,
-        shape = ReadYouShape.largeCard,
-        modifier = Modifier.fillMaxWidth()
+        shape = ReadYouShape.card,
+        modifier = Modifier.fillMaxWidth().aspectRatio(1.586f)
     ) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Surface(color = cs.primaryContainer, contentColor = cs.onPrimaryContainer, shape = ReadYouShape.pill) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -165,35 +171,37 @@ private fun Hero(s: ChargeState) {
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text("Puissance actuelle", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface.copy(alpha = 0.75f))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (s.charging) Format.watts(s.watts) else "0,0",
-                    fontSize = 84.sp, lineHeight = 90.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp
-                )
-                Text(" W", fontSize = 32.sp, modifier = Modifier.padding(bottom = 14.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Puissance actuelle", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface.copy(alpha = 0.75f))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (s.charging) Format.watts(s.watts) else "0,0",
+                        fontSize = 60.sp, lineHeight = 64.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp
+                    )
+                    Text(" W", fontSize = 24.sp, modifier = Modifier.padding(bottom = 10.dp))
+                }
             }
-            Box(
-                Modifier
-                    .padding(top = 18.dp)
-                    .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(CircleShape)
-                    .background(cs.background)
-            ) {
+            Column {
                 Box(
                     Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth((s.level / 100f).coerceIn(0f, 1f))
+                        .fillMaxWidth()
+                        .height(12.dp)
                         .clip(CircleShape)
-                        .background(cs.primary)
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                val small = MaterialTheme.typography.bodySmall
-                Text(if (s.capacityMah > 0) "${s.chargedMah} mAh" else " ", style = small)
-                Text(if (s.capacityMah > 0) "${s.capacityMah} mAh" else " ", style = small)
+                        .background(cs.background)
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth((s.level / 100f).coerceIn(0f, 1f))
+                            .clip(CircleShape)
+                            .background(cs.primary)
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val small = MaterialTheme.typography.bodySmall
+                    Text(if (s.capacityMah > 0) "${s.chargedMah} mAh" else " ", style = small)
+                    Text(if (s.capacityMah > 0) "${s.capacityMah} mAh" else " ", style = small)
+                }
             }
         }
     }
