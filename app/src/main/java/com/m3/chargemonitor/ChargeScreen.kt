@@ -158,14 +158,18 @@ private fun StatCard(label: String, value: String, unit: String, sub: String, mo
 private fun EtaCard(s: ChargeState) {
     val cs = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
+    // Cahier des charges 4.4 : l'estimation de l'app est affichée ; celle d'Android sert de repli.
+    val eta = s.etaMs ?: s.androidEtaMs
+    val fromAndroid = s.etaMs == null && s.androidEtaMs != null
     val value = when {
         !s.charging -> "—"
-        s.etaMs != null -> Format.clock(now + s.etaMs)
+        eta != null -> Format.clock(now + eta)
         else -> "…"
     }
-    val unit = if (s.charging && s.etaMs != null) "dans ${Format.duration(s.etaMs)}" else ""
+    val unit = if (s.charging && eta != null) "dans ${Format.duration(eta)}" else ""
     val sub = when {
         !s.charging -> "Branche un chargeur pour démarrer la mesure"
+        fromAndroid -> "Estimation Android (mesures insuffisantes)"
         else -> buildList {
             s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
             if (s.level < 80) add("ralentissement prévu après 80 %")
