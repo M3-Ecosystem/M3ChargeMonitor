@@ -12,8 +12,8 @@ android {
         applicationId = "com.m3.chargemonitor"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.1"
+        versionCode = 4
+        versionName = "0.1.2"
         // Poids : on ne garde que le français et l'anglais des bibliothèques.
         androidResources { localeFilters += listOf("fr", "en") }
     }

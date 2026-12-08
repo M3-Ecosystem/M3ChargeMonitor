@@ -57,14 +57,14 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        AutoStart.ensureScheduled(this)
 
         // Tant que l'écran est visible : on mesure (si le service ne le fait pas) et on lance le service dès que ça charge.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     if (!ChargeMonitor.serviceRunning) ChargeMonitor.sample(applicationContext)
-                    if (ChargeMonitor.state.value.charging && !ChargeMonitor.serviceRunning) {
+                    val wantService = ChargeMonitor.state.value.charging || Prefs.autoStart(this@MainActivity)
+                    if (wantService && !ChargeMonitor.serviceRunning) {
                         startForegroundService(Intent(this@MainActivity, ChargeService::class.java))
                     }
                     delay(1500)
@@ -143,7 +143,14 @@ private fun AppRoot() {
                     onAutoStart = { on ->
                         autoStart = on
                         Prefs.setAutoStart(ctx, on)
-                        if (on) { AutoStart.schedule(ctx); requestBatteryExemption(ctx) } else AutoStart.cancel(ctx)
+                        if (on) {
+                            AutoStart.startWatcher(ctx)
+                            requestBatteryExemption(ctx)
+                        } else if (!ChargeMonitor.state.value.charging) {
+                            AutoStart.stopWatcher(ctx)
+                        } else {
+                            Prefs.setAutoLog(ctx, "")
+                        }
                     },
                     autoLog = autoLog,
                     batteryExempt = batteryExempt,

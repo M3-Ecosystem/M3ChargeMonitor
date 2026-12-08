@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import kotlinx.coroutines.CoroutineScope
@@ -13,67 +16,107 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** Service au premier plan : mesure et notification pendant la charge, s'arrête au débranchement. */
+/**
+ * Service au premier plan.
+ * - Sans démarrage automatique : mesure pendant la charge, s'arrête au débranchement.
+ * - Avec démarrage automatique : reste en veille (notification minimale) et passe en mesure dès le branchement.
+ */
 class ChargeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (Prefs.autoStart(context)) {
+                AutoStart.log(
+                    context,
+                    if (intent.action == Intent.ACTION_POWER_CONNECTED) "branchement détecté, mesure lancée" else "débranché"
+                )
+            }
+            wake.trySend(Unit)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(
+            powerReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            },
+            Context.RECEIVER_NOT_EXPORTED
+        )
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        createChannel()
+        createChannels()
+        val watch = Prefs.autoStart(this)
         startForeground(
             NOTIFICATION_ID,
-            buildNotification(ChargeMonitor.state.value),
+            buildNotification(ChargeMonitor.state.value, watch),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
         ChargeMonitor.serviceRunning = true
-        AutoStart.clearDetected(applicationContext)
+        if (watch) AutoStart.log(this, "veille active")
         if (job == null) {
             job = scope.launch {
                 val nm = getSystemService(NotificationManager::class.java)
                 while (isActive) {
                     ChargeMonitor.sample(applicationContext)
                     val s = ChargeMonitor.state.value
-                    if (!s.charging) {
+                    val keepWatching = Prefs.autoStart(applicationContext)
+                    if (!s.charging && !keepWatching) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
-                        if (Prefs.autoStart(applicationContext)) AutoStart.schedule(applicationContext, reason = "charge terminée, reprogrammé")
                         stopSelf()
                         break
                     }
-                    nm.notify(NOTIFICATION_ID, buildNotification(s))
+                    nm.notify(NOTIFICATION_ID, buildNotification(s, keepWatching))
                     ChargeWidget.update(applicationContext)
-                    delay(2000)
+                    val woke = withTimeoutOrNull(if (s.charging) CHARGING_MS else IDLE_MS) { wake.receive() } != null
+                    if (woke) delay(700) // laisse Android mettre à jour l'état de la batterie
                 }
             }
         }
-        return START_NOT_STICKY
+        return if (watch) START_STICKY else START_NOT_STICKY
     }
 
     override fun onDestroy() {
         ChargeMonitor.serviceRunning = false
+        runCatching { unregisterReceiver(powerReceiver) }
         scope.cancel()
         super.onDestroy()
     }
 
-    private fun createChannel() {
+    private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Charge en cours", NotificationManager.IMPORTANCE_LOW)
-        )
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_CHARGE, "Charge en cours", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_WATCH, "Veille (en attente du chargeur)", NotificationManager.IMPORTANCE_MIN))
     }
 
-    private fun buildNotification(s: ChargeState): Notification {
+    private fun buildNotification(s: ChargeState, watch: Boolean): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val title = if (s.charging && s.watts > 0f) "${Format.watts(s.watts)} W · ${s.level} %" else "Mesure en cours…"
-        val text = s.etaMs?.let { "Fin estimée à ${Format.clock(System.currentTimeMillis() + it)}" } ?: "Fin estimée : calcul…"
-        return Notification.Builder(this, CHANNEL_ID)
+        val title: String
+        val text: String
+        if (s.charging) {
+            title = if (s.watts > 0f) "${Format.watts(s.watts)} W · ${s.level} %" else "Mesure en cours…"
+            text = s.etaMs?.let { "Fin estimée à ${Format.clock(System.currentTimeMillis() + it)}" } ?: "Fin estimée : calcul…"
+        } else {
+            title = "En attente du chargeur"
+            text = "Batterie ${s.level} %" + if (watch) " · démarrage automatique" else ""
+        }
+        return Notification.Builder(this, if (s.charging) CHANNEL_CHARGE else CHANNEL_WATCH)
             .setSmallIcon(R.drawable.ic_bolt)
             .setContentTitle(title)
             .setContentText(text)
@@ -84,7 +127,10 @@ class ChargeService : Service() {
     }
 
     private companion object {
-        const val CHANNEL_ID = "charge"
+        const val CHANNEL_CHARGE = "charge"
+        const val CHANNEL_WATCH = "watch"
         const val NOTIFICATION_ID = 1
+        const val CHARGING_MS = 2_000L
+        const val IDLE_MS = 300_000L
     }
 }

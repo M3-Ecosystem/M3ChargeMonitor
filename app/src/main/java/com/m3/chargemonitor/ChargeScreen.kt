@@ -116,7 +116,7 @@ private fun AutoStartCard(
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Démarrage automatique", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text(
-                        "Lance la mesure dès que tu branches le chargeur, même app fermée.",
+                        "Garde une petite notification discrète en veille pour détecter le branchement, même app fermée.",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                     )
                 }
