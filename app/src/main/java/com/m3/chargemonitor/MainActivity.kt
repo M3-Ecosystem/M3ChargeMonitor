@@ -102,10 +102,21 @@ private fun AppRoot() {
     var labels by remember { mutableStateOf(emptyList<String>()) }
     var reload by remember { mutableIntStateOf(0) }
 
+    var autoLog by remember { mutableStateOf(Prefs.autoLog(ctx)) }
+    var batteryExempt by remember { mutableStateOf(true) }
     var pickCharger by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<SessionRecord?>(null) }
     var renaming by remember { mutableStateOf<SessionRecord?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        while (true) {
+            autoLog = Prefs.autoLog(ctx)
+            batteryExempt = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
+            delay(2000)
+        }
+    }
 
     LaunchedEffect(tab, reload) {
         val (all, names) = withContext(Dispatchers.IO) { store.all() to store.labels() }
@@ -134,6 +145,9 @@ private fun AppRoot() {
                         Prefs.setAutoStart(ctx, on)
                         if (on) { AutoStart.schedule(ctx); requestBatteryExemption(ctx) } else AutoStart.cancel(ctx)
                     },
+                    autoLog = autoLog,
+                    batteryExempt = batteryExempt,
+                    onRequestExemption = { requestBatteryExemption(ctx) },
                 )
                 1 -> HistoryScreen(sessions) { selected = it; confirmDelete = false }
                 else -> CompareScreen(sessions)

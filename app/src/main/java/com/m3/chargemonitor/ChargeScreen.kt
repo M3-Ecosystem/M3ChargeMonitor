@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,9 @@ fun ChargeScreen(
     onPickLabel: () -> Unit,
     autoStart: Boolean,
     onAutoStart: (Boolean) -> Unit,
+    autoLog: String,
+    batteryExempt: Boolean,
+    onRequestExemption: () -> Unit,
 ) {
     ScreenFrame("M3 Charge Monitor") {
         Hero(s)
@@ -72,7 +76,7 @@ fun ChargeScreen(
         Spacer(Modifier.height(12.dp))
         GraphCard(s)
         Spacer(Modifier.height(12.dp))
-        AutoStartCard(autoStart, onAutoStart)
+        AutoStartCard(autoStart, onAutoStart, autoLog, batteryExempt, onRequestExemption)
     }
 }
 
@@ -88,7 +92,7 @@ private fun ChargerCard(label: String, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Chargeur et câble utilisés", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 Text(
-                    if (label.isEmpty()) "Non défini · touche pour nommer" else label,
+                    if (label.isEmpty()) "Non défini" else label,
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium
                 )
             }
@@ -98,18 +102,40 @@ private fun ChargerCard(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AutoStartCard(checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun AutoStartCard(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    log: String,
+    exempt: Boolean,
+    onRequestExemption: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Démarrage automatique", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Démarrage automatique", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Lance la mesure dès que tu branches le chargeur, même app fermée.",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
+                }
+                M3Switch(checked = checked, onCheckedChange = onChange)
+            }
+            if (checked) {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    "Lance la mesure dès que tu branches le chargeur. Android peut demander d'ignorer l'optimisation de batterie pour l'app.",
+                    if (exempt) "Batterie : app non restreinte ✓" else "Batterie : app restreinte, le démarrage auto risque d'échouer",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+                if (!exempt) {
+                    TextButton(onClick = onRequestExemption) { Text("Autoriser en arrière-plan") }
+                }
+                Text(
+                    if (log.isEmpty()) "Dernier événement : aucun" else "Dernier événement : $log",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                 )
             }
-            M3Switch(checked = checked, onCheckedChange = onChange)
         }
     }
 }
@@ -143,7 +169,7 @@ private fun Hero(s: ChargeState) {
             Text("Puissance actuelle", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface.copy(alpha = 0.75f))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (s.charging) Format.watts(s.watts) else "—",
+                    if (s.charging) Format.watts(s.watts) else "0,0",
                     fontSize = 84.sp, lineHeight = 90.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp
                 )
                 Text(" W", fontSize = 32.sp, modifier = Modifier.padding(bottom = 14.dp))

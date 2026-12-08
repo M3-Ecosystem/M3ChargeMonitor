@@ -32,6 +32,7 @@ class ChargeService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
         ChargeMonitor.serviceRunning = true
+        AutoStart.clearDetected(applicationContext)
         if (job == null) {
             job = scope.launch {
                 val nm = getSystemService(NotificationManager::class.java)
@@ -40,7 +41,7 @@ class ChargeService : Service() {
                     val s = ChargeMonitor.state.value
                     if (!s.charging) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
-                        if (Prefs.autoStart(applicationContext)) AutoStart.schedule(applicationContext)
+                        if (Prefs.autoStart(applicationContext)) AutoStart.schedule(applicationContext, reason = "charge terminée, reprogrammé")
                         stopSelf()
                         break
                     }
