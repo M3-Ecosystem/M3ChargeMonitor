@@ -70,7 +70,8 @@ object ChargeMonitor {
         val started = !wasCharging
         if (started) startSession(context, now, level, plugged)
 
-        val currentMa = ChargeMath.normalizeCurrentMa(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+        val rawCurrent = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val currentMa = ChargeMath.normalizeCurrentMa(rawCurrent)
         currentWindow.addLast(currentMa); if (currentWindow.size > WINDOW) currentWindow.removeFirst()
         voltageWindow.addLast(voltageMv); if (voltageWindow.size > WINDOW) voltageWindow.removeFirst()
         val avgMa = currentWindow.average().toFloat()
@@ -115,6 +116,38 @@ object ChargeMonitor {
             samples = samples.toList(),
             sessionStartMs = sessionStart,
         )
+        // --- DIAGNOSTIC TEMPORAIRE (à retirer avec Diagnostic.kt) ---
+        if (Diagnostic.recording) {
+            Diagnostic.record(
+                context,
+                DiagRow(
+                    tMs = now,
+                    screenOn = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: false,
+                    plugged = plugged,
+                    status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1,
+                    tempTenthsC = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1,
+                    levelIntent = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1,
+                    levelProp = level,
+                    voltageMv = voltageMv,
+                    currentNowRaw = rawCurrent,
+                    currentAvgRaw = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE),
+                    chargeCounterUah = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
+                    energyCounterNwh = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER),
+                    maxChargingCurrentUa = intent?.getIntExtra("max_charging_current", -1) ?: -1,
+                    maxChargingVoltageUv = intent?.getIntExtra("max_charging_voltage", -1) ?: -1,
+                    androidEtaMs = androidEta ?: -1L,
+                    appCurrentMa = currentMa,
+                    appSmoothedMa = avgMa,
+                    appWatts = watts,
+                    appPeakW = peak,
+                    appCapacityMah = capacityEma,
+                    appEtaMs = eta ?: -1L,
+                    appEtaLearned = learned != null,
+                    serviceRunning = serviceRunning,
+                )
+            )
+        }
+        // --- fin du bloc diagnostic ---
         if (started) ChargeWidget.update(context)
     }
 

@@ -78,6 +78,8 @@ fun ChargeScreen(
         GraphCard(s)
         Spacer(Modifier.height(12.dp))
         AutoStartCard(autoStart, onAutoStart, autoLog, batteryExempt, onRequestExemption)
+        Spacer(Modifier.height(12.dp))
+        DiagnosticCard() // TEMPORAIRE : à retirer après vérification
     }
 }
 
