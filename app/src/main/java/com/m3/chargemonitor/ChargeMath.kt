@@ -3,8 +3,23 @@ package com.m3.chargemonitor
 import kotlin.math.abs
 import kotlin.math.max
 
+/** Verdict sur une lecture du courant d'Android. */
+enum class CurrentReading { VALID, SENTINEL, NEGATIVE, ZERO, MISSING_VOLTAGE }
+
 /** Calculs purs, sans dépendance Android. */
 object ChargeMath {
+    /**
+     * Une lecture n'est exploitable que si elle est positive (charge), non nulle et accompagnée d'une tension.
+     * Un zéro exact pendant que le statut est « en charge » est un défaut de lecture du pilote, pas un arrêt réel.
+     */
+    fun classifyCurrent(raw: Long, voltageMv: Int): CurrentReading = when {
+        raw == Long.MIN_VALUE -> CurrentReading.SENTINEL
+        raw < 0L -> CurrentReading.NEGATIVE
+        raw == 0L -> CurrentReading.ZERO
+        voltageMv <= 0 -> CurrentReading.MISSING_VOLTAGE
+        else -> CurrentReading.VALID
+    }
+
     /** Capacité utilisée si Android ne donne pas le compteur de charge (Galaxy A16 : 5 000 mAh). */
     const val FALLBACK_CAPACITY_MAH = 5000f
 
@@ -19,8 +34,8 @@ object ChargeMath {
 
     /** Android renvoie CURRENT_NOW en µA ou en mA selon les appareils : on normalise en mA (valeur absolue). */
     fun normalizeCurrentMa(raw: Long): Float {
-        if (raw == Long.MIN_VALUE) return 0f
-        val a = abs(raw).toFloat()
+        if (raw <= 0L) return 0f // le sens du courant n'est jamais effacé : négatif ou nul = pas de charge
+        val a = raw.toFloat()
         return if (a > 20_000f) a / 1000f else a
     }
 

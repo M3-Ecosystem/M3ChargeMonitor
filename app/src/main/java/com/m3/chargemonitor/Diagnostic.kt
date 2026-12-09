@@ -54,6 +54,13 @@ class DiagRow(
     val appEtaMs: Long,
     val appEtaLearned: Boolean,
     val serviceRunning: Boolean,
+    val sampleValid: Boolean,
+    val sampleUsed: Boolean,
+    val rejectReason: String,
+    val rejectedTotal: Int,
+    val chargeType: Int,
+    val hvCharger: Boolean,
+    val chargerType: Int,
 ) {
     private fun f(v: Float) = String.format(Locale.US, "%.2f", v)
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -63,6 +70,7 @@ class DiagRow(
         levelIntent, levelProp, voltageMv, currentNowRaw, currentAvgRaw, chargeCounterUah, energyCounterNwh,
         maxChargingCurrentUa, maxChargingVoltageUv, androidEtaMs,
         f(appCurrentMa), f(appSmoothedMa), f(appWatts), f(appPeakW), f(appCapacityMah), appEtaMs, b(appEtaLearned), b(serviceRunning),
+        b(sampleValid), b(sampleUsed), rejectReason, rejectedTotal, chargeType, b(hvCharger), chargerType,
     ).joinToString(",")
 }
 
@@ -75,6 +83,7 @@ object Diagnostic {
         "level_intent", "level_prop", "voltage_mv", "current_now_raw", "current_avg_raw", "charge_counter_uah", "energy_counter_nwh",
         "max_chg_current_ua", "max_chg_voltage_uv", "android_eta_ms",
         "app_current_ma", "app_current_smooth_ma", "app_watts", "app_peak_w", "app_capacity_mah", "app_eta_ms", "app_eta_learned", "service_running",
+        "sample_valid", "sample_used", "reject_reason", "rejected_total", "charge_type", "hv_charger", "charger_type",
     ).joinToString(",")
 
     private val _state = MutableStateFlow(DiagState())

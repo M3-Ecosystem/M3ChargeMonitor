@@ -117,6 +117,13 @@ fun CompareScreen(sessions: List<SessionRecord>) {
             Spacer(Modifier.height(12.dp))
         }
 
+        Text(
+            "Puissances mesurées côté batterie : elles sont inférieures à celles du chargeur.",
+            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+
         if (unnamed.isNotEmpty()) {
             val lo = unnamed.minOf { it.peakW }
             val hi = unnamed.maxOf { it.peakW }

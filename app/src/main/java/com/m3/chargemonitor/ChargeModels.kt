@@ -6,6 +6,9 @@ data class Sample(val timeMs: Long, val watts: Float)
 /** Tout ce que l'écran, la notification et le widget ont besoin d'afficher. */
 data class ChargeState(
     val charging: Boolean = false,
+    /** Une source est branchée (même si la batterie ne charge pas : protection, batterie pleine…). */
+    val plugged: Boolean = false,
+    val full: Boolean = false,
     val level: Int = 0,
     val watts: Float = 0f,
     val peakWatts: Float = 0f,
@@ -16,6 +19,8 @@ data class ChargeState(
     val chargedMah: Int = 0,
     /** Temps restant estimé par l'app (modèle appris ou modèle en deux phases), en ms. */
     val etaMs: Long? = null,
+    /** Temps restant si le courant actuel reste constant (borne basse « sans ralentissement »). */
+    val etaMinMs: Long? = null,
     /** Temps restant estimé par Android (computeChargeTimeRemaining), en ms. */
     val androidEtaMs: Long? = null,
     /** Vrai si l'estimation s'appuie sur les sessions précédentes. */

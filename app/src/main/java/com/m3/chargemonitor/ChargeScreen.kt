@@ -58,7 +58,7 @@ fun ChargeScreen(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard(
-                label = "Pic de la session",
+                label = "Pic reçu par la batterie",
                 value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "0,0",
                 unit = "W",
                 sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
@@ -164,11 +164,22 @@ private fun Hero(s: ChargeState) {
                         Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (s.charging) Color(0xFF6CDC84) else cs.outline)
+                            .background(
+                                when {
+                                    s.charging -> Color(0xFF6CDC84)
+                                    s.plugged -> cs.tertiary
+                                    else -> cs.outline
+                                }
+                            )
                     )
                     Spacer(Modifier.size(6.dp))
                     Text(
-                        if (s.charging) "En charge · ${s.level} %" else "Non branché · ${s.level} %",
+                        when {
+                            s.charging -> "En charge · ${s.level} %"
+                            s.full -> "Batterie pleine · ${s.level} %"
+                            s.plugged -> "Branché, pas en charge · ${s.level} %"
+                            else -> "Non branché · ${s.level} %"
+                        },
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -201,8 +212,8 @@ private fun Hero(s: ChargeState) {
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     val small = MaterialTheme.typography.bodySmall
-                    Text(if (s.capacityMah > 0) "${s.chargedMah} mAh" else " ", style = small)
-                    Text(if (s.capacityMah > 0) "${s.capacityMah} mAh" else " ", style = small)
+                    Text(if (s.capacityMah > 0) "≈ ${s.chargedMah} mAh en batterie" else " ", style = small)
+                    Text(if (s.capacityMah > 0) "≈ ${s.capacityMah} mAh" else " ", style = small)
                 }
             }
         }
@@ -240,9 +251,16 @@ private fun EtaCard(s: ChargeState) {
     }
     val unit = if (s.charging && eta != null) "dans ${Format.duration(eta)}" else ""
     val sub = when {
+        !s.charging && s.full -> "Batterie pleine"
+        !s.charging && s.plugged -> "Chargeur branché, mais la batterie ne charge pas (protection de batterie ou batterie pleine ?)"
         !s.charging -> "Branche un chargeur pour démarrer la mesure"
         fromAndroid -> "Estimation Android (mesures insuffisantes)"
         else -> buildList {
+            val low = s.etaMinMs
+            val high = s.etaMs
+            if (low != null && high != null && high - low > 10 * 60_000L) {
+                add("entre ${Format.clock(now + low)} et ${Format.clock(now + high)}")
+            }
             if (s.etaLearned) add("affinée par ${s.learnedSessions} session" + if (s.learnedSessions > 1) "s" else "")
             s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
             if (s.level < 80 && !s.etaLearned) add("ralentissement prévu après 80 %")

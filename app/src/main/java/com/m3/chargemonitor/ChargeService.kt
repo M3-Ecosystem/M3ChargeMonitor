@@ -82,7 +82,12 @@ class ChargeService : Service() {
                     }
                     nm.notify(NOTIFICATION_ID, buildNotification(s, keepWatching))
                     ChargeWidget.update(applicationContext)
-                    val woke = withTimeoutOrNull(if (s.charging) CHARGING_MS else IDLE_MS) { wake.receive() } != null
+                    val waitMs = when {
+                        s.charging -> CHARGING_MS
+                        s.plugged -> PLUGGED_IDLE_MS // branché mais pas en charge : on surveille la reprise
+                        else -> IDLE_MS
+                    }
+                    val woke = withTimeoutOrNull(waitMs) { wake.receive() } != null
                     if (woke) delay(700) // laisse Android mettre à jour l'état de la batterie
                 }
             }
@@ -118,7 +123,11 @@ class ChargeService : Service() {
             title = if (s.watts > 0f) "${Format.watts(s.watts)} W · ${s.level} %" else "Mesure en cours…"
             text = s.etaMs?.let { "Fin estimée à ${Format.clock(System.currentTimeMillis() + it)}" } ?: "Fin estimée : calcul…"
         } else {
-            title = "En attente du chargeur"
+            title = when {
+                s.full -> "Batterie pleine"
+                s.plugged -> "Branché, pas en charge"
+                else -> "En attente du chargeur"
+            }
             text = "Batterie ${s.level} %" + if (watch) " · démarrage automatique" else ""
         }
         return Notification.Builder(this, if (s.charging) CHANNEL_CHARGE else CHANNEL_WATCH)
@@ -137,5 +146,6 @@ class ChargeService : Service() {
         const val NOTIFICATION_ID = 1
         const val CHARGING_MS = 2_000L
         const val IDLE_MS = 300_000L
+        const val PLUGGED_IDLE_MS = 15_000L
     }
 }

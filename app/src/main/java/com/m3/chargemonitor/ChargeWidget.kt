@@ -27,10 +27,16 @@ class ChargeWidget : AppWidgetProvider() {
             val s = ChargeMonitor.state.value
             val now = System.currentTimeMillis()
             val v = RemoteViews(context.packageName, R.layout.widget_charge)
-            v.setTextViewText(R.id.w_status, if (s.charging) "En charge · ${s.level} %" else "Non branché · ${s.level} %")
+            val status = when {
+                s.charging -> "En charge"
+                s.full -> "Batterie pleine"
+                s.plugged -> "Branché, pas en charge"
+                else -> "Non branché"
+            }
+            v.setTextViewText(R.id.w_status, "$status · ${s.level} %")
             v.setTextViewText(R.id.w_power, if (s.charging) "${Format.watts(s.watts)} W" else "0,0 W")
             val sub = when {
-                !s.charging -> "Branche un chargeur"
+                !s.charging -> if (s.plugged) "Aucune charge en cours" else "Branche un chargeur"
                 s.etaMs != null -> "Fin à ${Format.clock(now + s.etaMs)} · pic ${Format.watts(s.peakWatts)} W"
                 else -> "Pic ${Format.watts(s.peakWatts)} W"
             }
