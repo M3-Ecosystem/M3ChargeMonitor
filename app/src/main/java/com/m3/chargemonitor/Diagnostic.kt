@@ -6,10 +6,12 @@ package com.m3.chargemonitor
  * dans ChargeScreen.kt et le bloc « DIAGNOSTIC TEMPORAIRE » dans ChargeMonitor.kt.
  */
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -22,11 +24,13 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class DiagState(
     val recording: Boolean = false,
     val rows: Int = 0,
     val startedMs: Long = 0L,
+    val file: String = "",
 )
 
 /** Une ligne du CSV : valeurs brutes d'Android + valeurs calculées par l'app. */
@@ -74,9 +78,15 @@ class DiagRow(
     ).joinToString(",")
 }
 
+/**
+ * Enregistrements : un fichier par enregistrement (jamais écrasé), copie de sécurité dans Téléchargements
+ * toutes les 5 minutes, export final automatique à l'arrêt. L'état d'enregistrement survit à un
+ * redémarrage du processus (stocké dans les préférences).
+ */
 object Diagnostic {
-    private const val CSV_FILE = "diagnostic.csv"
-    private const val PROBE_FILE = "sondage.txt"
+    private const val PREFS = "m3cm_diag"
+    private const val BACKUP_EVERY_MS = 5 * 60_000L
+    private const val KEEP_FILES = 5
 
     private val HEADER = listOf(
         "t_ms", "time", "screen_on", "plugged", "status", "temp_c10",
@@ -89,61 +99,107 @@ object Diagnostic {
     private val _state = MutableStateFlow(DiagState())
     val state: StateFlow<DiagState> = _state.asStateFlow()
 
-    @Volatile var recording = false
-        private set
+    private val io = Executors.newSingleThreadExecutor()
 
+    private fun sp(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun stamp() = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+
+    private fun currentFile(c: Context): File? =
+        sp(c).getString("file", "").orEmpty().takeIf { it.isNotEmpty() }?.let { File(c.filesDir, it) }
+
+    private fun latestFile(c: Context): File? =
+        c.filesDir.listFiles { f -> f.name.startsWith("diagnostic-") && f.name.endsWith(".csv") }?.maxByOrNull { it.lastModified() }
+
+    fun isRecording(c: Context): Boolean = sp(c).getString("file", "").orEmpty().isNotEmpty()
+
+    /** Resynchronise l'écran avec l'état réel (par exemple après un redémarrage du processus). */
     @Synchronized
-    fun start(context: Context) {
-        File(context.filesDir, CSV_FILE).writeText(HEADER + "\n")
-        recording = true
-        _state.value = DiagState(recording = true, rows = 0, startedMs = System.currentTimeMillis())
+    fun refresh(context: Context) {
+        val f = currentFile(context)
+        if (f == null || !f.exists()) {
+            if (f != null) sp(context).edit().remove("file").apply()
+            _state.value = DiagState()
+            return
+        }
+        val rows = (f.useLines { it.count() } - 1).coerceAtLeast(0)
+        _state.value = DiagState(true, rows, sp(context).getLong("started", 0L), f.name)
     }
 
     @Synchronized
-    fun stop() {
-        recording = false
+    fun start(context: Context) {
+        val name = "diagnostic-${stamp()}.csv"
+        File(context.filesDir, name).writeText(HEADER + "\n")
+        sp(context).edit().putString("file", name).putLong("started", System.currentTimeMillis()).putLong("last_backup", 0L).apply()
+        // On garde les derniers enregistrements : jamais d'écrasement.
+        context.filesDir.listFiles { f -> f.name.startsWith("diagnostic-") && f.name.endsWith(".csv") }
+            ?.sortedByDescending { it.lastModified() }?.drop(KEEP_FILES)?.forEach { it.delete() }
+        _state.value = DiagState(true, 0, System.currentTimeMillis(), name)
+    }
+
+    /** Arrête l'enregistrement et exporte tout de suite le CSV dans Téléchargements. */
+    @Synchronized
+    fun stop(context: Context): String {
+        val f = currentFile(context)
+        sp(context).edit().remove("file").apply()
         _state.value = _state.value.copy(recording = false)
+        if (f == null || !f.exists()) return "Aucun enregistrement en cours."
+        return "Enregistrement arrêté. " + exportFile(context, f)
     }
 
     @Synchronized
     fun record(context: Context, row: DiagRow) {
-        if (!recording) return
-        File(context.filesDir, CSV_FILE).appendText(row.csv() + "\n")
-        _state.value = _state.value.copy(rows = _state.value.rows + 1)
+        val f = currentFile(context) ?: return
+        f.appendText(row.csv() + "\n")
+        _state.value = _state.value.copy(recording = true, rows = _state.value.rows + 1, file = f.name)
+        val now = System.currentTimeMillis()
+        if (now - sp(context).getLong("last_backup", 0L) >= BACKUP_EVERY_MS) {
+            sp(context).edit().putLong("last_backup", now).apply()
+            io.execute { runCatching { exportFile(context, f) } }
+        }
     }
 
-    /** Copie le CSV dans Téléchargements. Retourne un message pour l'utilisateur. */
+    /** Exporte le dernier enregistrement (en cours ou terminé) dans Téléchargements. */
     fun exportCsv(context: Context): String {
-        val src = File(context.filesDir, CSV_FILE)
-        if (!src.exists()) return "Aucun enregistrement à exporter : démarre d'abord l'enregistrement."
-        val name = "m3cm-diagnostic-${stamp()}.csv"
-        return saveToDownloads(context, name, "text/csv") { out -> src.inputStream().use { it.copyTo(out) } }
+        val f = currentFile(context) ?: latestFile(context)
+            ?: return "Aucun enregistrement à exporter : démarre d'abord l'enregistrement."
+        return exportFile(context, f)
+    }
+
+    /** Même nom de fichier à chaque export du même enregistrement : la copie de sécurité est remplacée, pas dupliquée. */
+    private fun exportFile(context: Context, f: File): String {
+        val name = "m3cm-" + f.name.replace("diagnostic-", "diagnostic-")
+        return upsertDownload(context, name, "text/csv") { out -> f.inputStream().use { it.copyTo(out) } }
     }
 
     /** Sonde ce que le système laisse lire (propriétés de la batterie, extras, /sys/class/power_supply) et l'enregistre. */
     fun exportProbe(context: Context): String {
         val report = probeReport(context)
-        File(context.filesDir, PROBE_FILE).writeText(report)
-        val name = "m3cm-sondage-${stamp()}.txt"
-        return saveToDownloads(context, name, "text/plain") { out -> out.write(report.toByteArray()) }
+        val name = "m3cm-sondage-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.txt"
+        return upsertDownload(context, name, "text/plain") { out -> out.write(report.toByteArray()) }
     }
 
-    private fun stamp() = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-
-    private fun saveToDownloads(context: Context, name: String, mime: String, write: (OutputStream) -> Unit): String {
+    private fun upsertDownload(context: Context, name: String, mime: String, write: (OutputStream) -> Unit): String {
         return try {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, mime)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: return "Échec : impossible de créer le fichier."
-            context.contentResolver.openOutputStream(uri)?.use { write(it) }
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val existing: Uri? = resolver.query(
+                collection, arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf(name, Environment.DIRECTORY_DOWNLOADS + "%"), null
+            )?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+            val uri = existing ?: resolver.insert(
+                collection,
+                ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+            ) ?: return "Échec : impossible de créer le fichier."
+            resolver.openOutputStream(uri, "wt")?.use { write(it) }
                 ?: return "Échec : impossible d'écrire le fichier."
             "Enregistré dans Téléchargements : $name"
         } catch (e: Exception) {
-            "Échec de l'enregistrement (${e.javaClass.simpleName})"
+            "Échec de l'enregistrement dans Téléchargements (${e.javaClass.simpleName}). Le fichier reste dans l'app : réessaie « Exporter »."
         }
     }
 

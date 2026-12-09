@@ -174,7 +174,7 @@ object ChargeMonitor {
         )
 
         // --- DIAGNOSTIC TEMPORAIRE (à retirer avec Diagnostic.kt) ---
-        if (Diagnostic.recording) {
+        if (Diagnostic.isRecording(context)) {
             Diagnostic.record(
                 context,
                 DiagRow(

@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,8 @@ fun DiagnosticCard() {
     val st by Diagnostic.state.collectAsState()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
+    // Resynchronise l'état si l'app a été relancée pendant un enregistrement.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Diagnostic.refresh(ctx) } }
 
     Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -46,16 +49,29 @@ fun DiagnosticCard() {
             Spacer(Modifier.height(12.dp))
             if (st.recording) {
                 Text("Enregistrement en cours : ${st.rows} mesures", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Copie de sécurité dans Téléchargements toutes les 5 minutes.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { Diagnostic.stop() }, modifier = Modifier.fillMaxWidth()) { Text("Arrêter l'enregistrement") }
+                Button(
+                    onClick = { scope.launch { message = withContext(Dispatchers.IO) { Diagnostic.stop(ctx) } } },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Arrêter et exporter") }
             } else {
-                Button(onClick = { Diagnostic.start(ctx); message = "" }, modifier = Modifier.fillMaxWidth()) { Text("Démarrer l'enregistrement") }
+                Button(
+                    onClick = {
+                        Diagnostic.start(ctx)
+                        message = "Enregistrement démarré. Chaque enregistrement a son propre fichier."
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Démarrer l'enregistrement") }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { scope.launch { message = withContext(Dispatchers.IO) { Diagnostic.exportCsv(ctx) } } },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Exporter le CSV dans Téléchargements") }
+            ) { Text("Exporter le dernier CSV dans Téléchargements") }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { scope.launch { message = withContext(Dispatchers.IO) { Diagnostic.exportProbe(ctx) } } },
