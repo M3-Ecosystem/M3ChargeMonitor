@@ -65,6 +65,10 @@ class DiagRow(
     val chargeType: Int,
     val hvCharger: Boolean,
     val chargerType: Int,
+    val protection: Int,
+    val currentEvent: Int,
+    val miscEvent: Int,
+    val powerSharing: Boolean,
 ) {
     private fun f(v: Float) = String.format(Locale.US, "%.2f", v)
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -75,6 +79,7 @@ class DiagRow(
         maxChargingCurrentUa, maxChargingVoltageUv, androidEtaMs,
         f(appCurrentMa), f(appSmoothedMa), f(appWatts), f(appPeakW), f(appCapacityMah), appEtaMs, b(appEtaLearned), b(serviceRunning),
         b(sampleValid), b(sampleUsed), rejectReason, rejectedTotal, chargeType, b(hvCharger), chargerType,
+        protection, currentEvent, miscEvent, b(powerSharing),
     ).joinToString(",")
 }
 
@@ -94,6 +99,7 @@ object Diagnostic {
         "max_chg_current_ua", "max_chg_voltage_uv", "android_eta_ms",
         "app_current_ma", "app_current_smooth_ma", "app_watts", "app_peak_w", "app_capacity_mah", "app_eta_ms", "app_eta_learned", "service_running",
         "sample_valid", "sample_used", "reject_reason", "rejected_total", "charge_type", "hv_charger", "charger_type",
+        "protection", "current_event", "misc_event", "power_sharing",
     ).joinToString(",")
 
     private val _state = MutableStateFlow(DiagState())
@@ -229,6 +235,23 @@ object Diagnostic {
         val extras = intent?.extras
         if (extras == null) sb.appendLine("(aucun)")
         else extras.keySet().sorted().forEach { k -> sb.appendLine("$k = ${extras.get(k)}") }
+
+        sb.appendLine("\n## Réglages système liés à la batterie (Settings.Global / System / Secure)")
+        val keywords = listOf("protect", "batter", "charg", "limit", "adaptive")
+        listOf(
+            "global" to android.provider.Settings.Global.CONTENT_URI,
+            "system" to android.provider.Settings.System.CONTENT_URI,
+            "secure" to android.provider.Settings.Secure.CONTENT_URI,
+        ).forEach { (label, uri) ->
+            runCatching {
+                context.contentResolver.query(uri, arrayOf("name", "value"), null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val n = c.getString(0) ?: continue
+                        if (keywords.any { n.contains(it, ignoreCase = true) }) sb.appendLine("$label/$n = ${c.getString(1)}")
+                    }
+                }
+            }.onFailure { sb.appendLine("$label : illisible (${it.javaClass.simpleName})") }
+        }
 
         sb.appendLine("\n## /sys/class/power_supply (ce que l'app a le droit de lire)")
         val supplies = File("/sys/class/power_supply").listFiles()?.sortedBy { it.name }

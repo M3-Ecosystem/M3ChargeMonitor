@@ -61,7 +61,7 @@ fun ChargeScreen(
                 label = "Pic reçu par la batterie",
                 value = if (s.charging && s.peakWatts > 0f) Format.watts(s.peakWatts) else "0,0",
                 unit = "W",
-                sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" else " ",
+                sub = if (s.peakTimeMs > 0L) "à ${Format.clock(s.peakTimeMs)}" + (if (s.fastCharge) " · charge rapide" else "") else " ",
                 modifier = Modifier.weight(1f)
             )
             StatCard(
@@ -261,9 +261,11 @@ private fun EtaCard(s: ChargeState) {
             if (low != null && high != null && high - low > 10 * 60_000L) {
                 add("entre ${Format.clock(now + low)} et ${Format.clock(now + high)}")
             }
+            if (s.paused) add("charge en pause" + if (s.tempC10 > 0) " (batterie à ${"%.1f".format(s.tempC10 / 10f)} °C)" else "")
+            if (s.chargeLimit < 100) add("jusqu'à ta limite de ${s.chargeLimit} %")
             if (s.etaLearned) add("affinée par ${s.learnedSessions} session" + if (s.learnedSessions > 1) "s" else "")
             s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
-            if (s.level < 80 && !s.etaLearned) add("ralentissement prévu après 80 %")
+            if (s.level < 84 && !s.etaLearned && !s.paused) add("ralentissement prévu vers 84 %")
         }.joinToString(" · ").ifEmpty { "Calcul en cours" }
     }
     Surface(

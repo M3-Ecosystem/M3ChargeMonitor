@@ -9,6 +9,14 @@ data class ChargeState(
     /** Une source est branchée (même si la batterie ne charge pas : protection, batterie pleine…). */
     val plugged: Boolean = false,
     val full: Boolean = false,
+    /** La charge est quasi arrêtée alors que le statut dit « en charge » (chaleur, source qui limite…). */
+    val paused: Boolean = false,
+    /** Limite de charge utilisée pour l'estimation (100 sauf limite apprise). */
+    val chargeLimit: Int = 100,
+    /** Le chargeur annonce une charge haute tension (charge rapide). */
+    val fastCharge: Boolean = false,
+    /** Température de la batterie rapportée par Android, en dixièmes de °C. */
+    val tempC10: Int = 0,
     val level: Int = 0,
     val watts: Float = 0f,
     val peakWatts: Float = 0f,

@@ -30,6 +30,12 @@ object ChargeMonitor {
     /** Un statut « pas en charge » plus court que cela (source toujours branchée) n'interrompt pas la session. */
     private const val NOT_CHARGING_GRACE_MS = 30_000L
 
+    /** Temps pendant lequel la batterie doit rester « branchée sans charger » à un niveau élevé pour y voir une limite choisie. */
+    private const val LIMIT_CONFIRM_MS = 180_000L
+
+    /** Nombre d'échantillons après le branchement avant de considérer un courant négatif comme une vraie pause. */
+    private const val WARMUP_SAMPLES = 3
+
     /** Nombre minimal de sessions pour utiliser le profil appris. */
     private const val MIN_PROFILE_SESSIONS = 2
 
@@ -50,6 +56,8 @@ object ChargeMonitor {
     private var capacityEma = 0f
     private var invalidStreak = 0
     private var rejectedTotal = 0
+    private var sinceStart = 0
+    private var limitSince = 0L
 
     // Suivi de la session pour l'historique et l'apprentissage
     private var startLevel = 0
@@ -88,19 +96,25 @@ object ChargeMonitor {
             val ended = wasCharging
             if (ended) finishSession(context)
             wasCharging = false
-            _state.value = ChargeState(charging = false, plugged = isPlugged, full = full, level = level)
+            learnLimit(context, isPlugged, full, level, now)
+            _state.value = ChargeState(
+                charging = false, plugged = isPlugged, full = full, level = level,
+                chargeLimit = Prefs.chargeLimit(context),
+            )
             if (ended) ChargeWidget.update(context)
             return
         }
         notChargingSince = 0L
+        limitSince = 0L
 
         val started = !wasCharging
         if (started) startSession(context, now, level, plugged)
 
         // --- Validation de la lecture du courant ---
         val rawCurrent = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        val reading = ChargeMath.classifyCurrent(rawCurrent, voltageMv)
-        var accepted = reading == CurrentReading.VALID
+        sinceStart++
+        val reading = ChargeMath.classifyCurrent(rawCurrent, voltageMv, warmedUp = sinceStart > WARMUP_SAMPLES)
+        var accepted = reading == CurrentReading.VALID || reading == CurrentReading.PAUSED
         if (accepted) {
             invalidStreak = 0
         } else {
@@ -116,6 +130,7 @@ object ChargeMonitor {
         val avgMa = if (currentWindow.isEmpty()) 0f else currentWindow.average().toFloat()
         val avgMv = if (voltageWindow.isEmpty()) voltageMv else voltageWindow.average().toInt()
         val watts = ChargeMath.watts(avgMa, avgMv)
+        val paused = accepted && avgMa < 100f
 
         lastLevel = level; lastTime = now
         if (accepted) {
@@ -140,11 +155,12 @@ object ChargeMonitor {
         val androidEta = bm.computeChargeTimeRemaining().takeIf { it > 0 }
 
         // --- Estimation de fin : modèle appris (si assez de sessions) ou modèle générique ---
+        val limit = Prefs.chargeLimit(context)
         val learned = if (profileSessions >= MIN_PROFILE_SESSIONS) {
-            profile?.let { ChargeMath.etaFromProfile(level, capacityEma, avgMa, it) }
+            profile?.let { ChargeMath.etaFromProfile(level, capacityEma, avgMa, it, limit) }
         } else null
-        var eta = learned ?: ChargeMath.etaMs(level, capacityEma, avgMa)
-        val remainingMah = capacityEma * (100 - level) / 100f
+        var eta = learned ?: ChargeMath.etaMs(level, capacityEma, avgMa, limit)
+        val remainingMah = capacityEma * (limit - level).coerceAtLeast(0) / 100f
         // Borne physique : on ne peut pas finir plus vite qu'au courant maximal déjà observé pendant cette session.
         val floor = if (peakMa >= 100f && level < 100) (remainingMah / peakMa * 3_600_000f).toLong() else null
         if (eta != null && floor != null && eta < floor) eta = floor
@@ -156,6 +172,10 @@ object ChargeMonitor {
         _state.value = ChargeState(
             charging = true,
             plugged = true,
+            paused = paused,
+            chargeLimit = limit,
+            fastCharge = intent?.getBooleanExtra("hv_charger", false) ?: false,
+            tempC10 = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0,
             level = level,
             watts = watts,
             peakWatts = peak,
@@ -201,13 +221,17 @@ object ChargeMonitor {
                     appEtaMs = eta ?: -1L,
                     appEtaLearned = learned != null,
                     serviceRunning = serviceRunning,
-                    sampleValid = reading == CurrentReading.VALID,
+                    sampleValid = reading == CurrentReading.VALID || reading == CurrentReading.PAUSED,
                     sampleUsed = accepted,
                     rejectReason = reading.name.lowercase(),
                     rejectedTotal = rejectedTotal,
                     chargeType = intent?.getIntExtra("charge_type", -1) ?: -1,
                     hvCharger = intent?.getBooleanExtra("hv_charger", false) ?: false,
                     chargerType = intent?.getIntExtra("charger_type", -1) ?: -1,
+                    protection = intent?.getIntExtra("protection", -1) ?: -1,
+                    currentEvent = intent?.getIntExtra("current_event", -1) ?: -1,
+                    miscEvent = intent?.getIntExtra("misc_event", -1) ?: -1,
+                    powerSharing = intent?.getBooleanExtra("power_sharing", false) ?: false,
                 )
             )
         }
@@ -215,7 +239,26 @@ object ChargeMonitor {
         if (started) ChargeWidget.update(context)
     }
 
+    /**
+     * Apprend la limite de charge choisie par l'utilisateur (ex. 95 %) : si la batterie reste branchée sans charger
+     * pendant 3 minutes à un niveau élevé, ce niveau (arrondi à 5 %) devient la cible des estimations.
+     */
+    private fun learnLimit(context: Context, isPlugged: Boolean, full: Boolean, level: Int, now: Long) {
+        if (isPlugged && full && level >= 99) {
+            Prefs.setChargeLimit(context, 100); limitSince = 0L; return
+        }
+        if (isPlugged && level >= 80) {
+            if (limitSince == 0L) limitSince = now
+            else if (now - limitSince >= LIMIT_CONFIRM_MS) {
+                Prefs.setChargeLimit(context, ((level + 4) / 5 * 5).coerceAtMost(100))
+            }
+        } else {
+            limitSince = 0L
+        }
+    }
+
     private fun startSession(context: Context, now: Long, level: Int, plugged: Int) {
+        sinceStart = 0
         currentWindow.clear(); voltageWindow.clear(); samples.clear()
         peak = 0f; peakTime = 0L; peakMa = 0f; sessionStart = now; capacityEma = 0f
         invalidStreak = 0; rejectedTotal = 0; notChargingSince = 0L
