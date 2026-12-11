@@ -47,8 +47,8 @@ object ChargeMath {
         if (capacityMah <= 0f) 0f else currentMa / capacityMah * 100f
 
     /** Estimation de la capacité totale à partir du compteur de charge (µAh) et du niveau. */
-    fun capacityMah(chargeCounterUah: Long, level: Int): Float {
-        if (chargeCounterUah <= 0L || level < 10) return FALLBACK_CAPACITY_MAH
+    fun capacityMah(chargeCounterUah: Long, level: Int, fallback: Float = FALLBACK_CAPACITY_MAH): Float {
+        if (chargeCounterUah <= 0L || level < 10) return fallback
         return chargeCounterUah / 1000f / (level / 100f)
     }
 
@@ -74,26 +74,36 @@ object ChargeMath {
     fun bucketOf(level: Int): Int = (level / 5).coerceIn(0, BUCKETS - 1)
 
     /**
-     * Estimation à partir du profil appris : somme, tranche par tranche, du temps nécessaire.
-     * Le profil est mis à l'échelle selon le courant actuel (un chargeur plus ou moins puissant que d'habitude).
-     * Retourne null si le profil ne couvre pas la tranche actuelle.
+     * Estimation à partir de ce que la batterie accepte à chaque niveau (profil appris) et du plafond du chargeur
+     * (courant stable observé) : pour chaque tranche de 5 %, courant prévu = min(plafond, acceptation).
+     * Une tranche inconnue en dessous du ralentissement est limitée par le seul plafond ; au-dessus, elle ralentit.
      */
-    fun etaFromProfile(level: Int, capacityMah: Float, rateMa: Float, profile: FloatArray, limit: Int = 100): Long? {
+    fun etaFromProfile(level: Int, capacityMah: Float, plateauMa: Float, profile: FloatArray, limit: Int = 100): Long? {
         if (level >= limit) return 0L
-        if (rateMa < 100f || capacityMah <= 0f) return null
+        if (plateauMa < 300f || capacityMah <= 0f) return null
+        val kneeBucket = (TAPER_START * 100f / 5f).toInt()
+        // L'acceptation ne remonte pas avec le niveau : un creux isolé (pause, chaleur) ne doit pas ralentir l'estimation.
+        val monotone = FloatArray(BUCKETS)
+        var run = 0f
+        for (b in BUCKETS - 1 downTo 0) {
+            run = maxOf(run, profile[b])
+            monotone[b] = run
+        }
         val cur = bucketOf(level)
-        val ref = profile[cur]
-        if (ref <= 0f) return null
-        val scale = (rateMa / ref).coerceIn(0.3f, 3f)
+        val lastBucket = (limit / 5).coerceIn(1, BUCKETS)
         var hours = 0f
-        var last = ref
-        val lastBucket = (limit / 5).coerceIn(1, BUCKETS) // on s'arrête à la limite de charge (ex. 95 % → tranches jusqu'à 90-95)
+        var last = plateauMa
         for (b in cur until lastBucket) {
-            val known = profile[b]
-            val ma = if (known > 0f) known else last * (if (b >= 16) 0.8f else 1f)
+            val known = monotone[b]
+            val accept = when {
+                known > 0f -> known
+                b < kneeBucket -> Float.MAX_VALUE
+                else -> last * 0.8f
+            }
+            val ma = minOf(accept, plateauMa).coerceAtLeast(150f)
             last = ma
             val fraction = if (b == cur) ((b + 1) * 5 - level) / 100f else 0.05f
-            hours += capacityMah * fraction / (ma * scale)
+            hours += capacityMah * fraction / ma
         }
         return (hours * 3_600_000f).toLong()
     }

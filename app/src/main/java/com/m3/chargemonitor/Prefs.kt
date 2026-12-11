@@ -17,6 +17,10 @@ object Prefs {
     fun chargeLimit(c: Context): Int = sp(c).getInt("charge_limit", 100)
     fun setChargeLimit(c: Context, v: Int) = sp(c).edit().putInt("charge_limit", v.coerceIn(50, 100)).apply()
 
+    /** Dernière capacité mesurée (mAh), utilisée à la place de 5 000 mAh quand le niveau est trop bas pour la calculer. */
+    fun capacityMah(c: Context): Float = sp(c).getFloat("capacity_mah", ChargeMath.FALLBACK_CAPACITY_MAH)
+    fun setCapacityMah(c: Context, v: Float) = sp(c).edit().putFloat("capacity_mah", v.coerceIn(2000f, 8000f)).apply()
+
     fun autoStart(c: Context): Boolean = sp(c).getBoolean("auto_start", false)
     fun setAutoStart(c: Context, v: Boolean) = sp(c).edit().putBoolean("auto_start", v).apply()
 }

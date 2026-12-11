@@ -36,7 +36,11 @@ data class ChargeState(
     val learnedSessions: Int = 0,
     val samples: List<Sample> = emptyList(),
     val sessionStartMs: Long = 0L,
-)
+) {
+    /** L'estimation d'Android est affichée en principal tant que le modèle de l'app n'est pas validé sur des charges complètes. */
+    val displayEtaMs: Long? get() = androidEtaMs ?: etaMs
+    val displayEtaFromAndroid: Boolean get() = androidEtaMs != null
+}
 
 /** Une session de charge enregistrée dans l'historique. */
 data class SessionRecord(

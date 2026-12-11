@@ -49,18 +49,17 @@ class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "se
     }
 
     /**
-     * Profil de charge appris : courant moyen (mA) par tranche de 5 %, moyenné sur les 10 dernières sessions
-     * du même chargeur (ou, à défaut, de toutes les sessions). Retourne le profil et le nombre de sessions utilisées.
+     * Profil d'acceptation de la batterie : pour chaque tranche de 5 %, le courant moyen le plus élevé observé
+     * sur les 10 dernières sessions (toutes sources confondues). Une source faible ou une pause ne peut donc pas
+     * abaisser le profil : le plafond du chargeur est géré à part. Retourne le profil et le nombre de sessions.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun profile(label: String): Pair<FloatArray, Int> {
-        var rows = if (label.isNotEmpty()) query("SELECT * FROM sessions WHERE label=? ORDER BY start_ms DESC LIMIT 10", arrayOf(label)) else emptyList()
-        if (rows.isEmpty()) rows = query("SELECT * FROM sessions ORDER BY start_ms DESC LIMIT 10", emptyArray())
-        val sum = FloatArray(ChargeMath.BUCKETS)
-        val cnt = IntArray(ChargeMath.BUCKETS)
+        val rows = query("SELECT * FROM sessions ORDER BY start_ms DESC LIMIT 10", emptyArray())
+        val p = FloatArray(ChargeMath.BUCKETS)
         rows.forEach { r ->
-            r.buckets.forEachIndexed { i, ma -> if (i < ChargeMath.BUCKETS && ma > 0f) { sum[i] += ma; cnt[i]++ } }
+            r.buckets.forEachIndexed { i, ma -> if (i < ChargeMath.BUCKETS && ma > p[i]) p[i] = ma }
         }
-        val p = FloatArray(ChargeMath.BUCKETS) { if (cnt[it] > 0) sum[it] / cnt[it] else 0f }
         return p to rows.size
     }
 

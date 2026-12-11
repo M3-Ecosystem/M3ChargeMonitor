@@ -36,6 +36,12 @@ object ChargeMonitor {
     /** Nombre d'échantillons après le branchement avant de considérer un courant négatif comme une vraie pause. */
     private const val WARMUP_SAMPLES = 3
 
+    /** Fenêtre du plafond du chargeur : 90 échantillons ≈ 3 minutes. */
+    private const val PLATEAU_SAMPLES = 90
+
+    /** Un courant inférieur à cette part du pic de la session est vu comme une pause, pas comme le plafond du chargeur. */
+    private const val PLATEAU_FLOOR = 0.4f
+
     /** Nombre minimal de sessions pour utiliser le profil appris. */
     private const val MIN_PROFILE_SESSIONS = 2
 
@@ -58,6 +64,9 @@ object ChargeMonitor {
     private var rejectedTotal = 0
     private var sinceStart = 0
     private var limitSince = 0L
+    private val plateauWindow = ArrayDeque<Float>()
+    private var capacitySaved = false
+    private var lowStreak = 0
 
     // Suivi de la session pour l'historique et l'apprentissage
     private var startLevel = 0
@@ -131,6 +140,18 @@ object ChargeMonitor {
         val avgMv = if (voltageWindow.isEmpty()) voltageMv else voltageWindow.average().toInt()
         val watts = ChargeMath.watts(avgMa, avgMv)
         val paused = accepted && avgMa < 100f
+        val screenOn = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: false
+        // Plafond du chargeur : courant stable observé (médiane sur ≈ 3 minutes), insensible aux creux brefs.
+        if (accepted && avgMa >= 100f) {
+            if (peakMa == 0f || avgMa >= PLATEAU_FLOOR * peakMa) {
+                plateauWindow.addLast(avgMa); if (plateauWindow.size > PLATEAU_SAMPLES) plateauWindow.removeFirst()
+                lowStreak = 0
+            } else if (++lowStreak > PLATEAU_SAMPLES) {
+                // Le courant reste bas depuis plus de 3 minutes : nouveau régime (autre chargeur), on se recale.
+                plateauWindow.clear(); plateauWindow.addLast(avgMa); lowStreak = 0
+            }
+        }
+        val plateau = if (plateauWindow.size >= 10) plateauWindow.sorted()[plateauWindow.size / 2] else avgMa
 
         lastLevel = level; lastTime = now
         if (accepted) {
@@ -142,22 +163,26 @@ object ChargeMonitor {
             }
             // Statistiques de session et apprentissage par tranche de 5 %
             sumW += watts; countW++
-            if (avgMa >= 50f) {
+            // On n'apprend ni pendant une pause ni écran allumé : ces courants ne reflètent pas ce que la batterie accepte.
+            if (!screenOn && avgMa >= 300f) {
                 val b = ChargeMath.bucketOf(level)
                 bucketSum[b] += avgMa; bucketCnt[b]++
             }
         }
 
         val capNow = ChargeMath.capacityMah(
-            bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER), level
+            bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER), level, Prefs.capacityMah(context)
         )
         capacityEma = if (capacityEma == 0f) capNow else capacityEma * 0.9f + capNow * 0.1f
+        if (!capacitySaved && level >= 30 && capacityEma > 0f) {
+            Prefs.setCapacityMah(context, capacityEma); capacitySaved = true
+        }
         val androidEta = bm.computeChargeTimeRemaining().takeIf { it > 0 }
 
         // --- Estimation de fin : modèle appris (si assez de sessions) ou modèle générique ---
         val limit = Prefs.chargeLimit(context)
         val learned = if (profileSessions >= MIN_PROFILE_SESSIONS) {
-            profile?.let { ChargeMath.etaFromProfile(level, capacityEma, avgMa, it, limit) }
+            profile?.let { ChargeMath.etaFromProfile(level, capacityEma, plateau, it, limit) }
         } else null
         var eta = learned ?: ChargeMath.etaMs(level, capacityEma, avgMa, limit)
         val remainingMah = capacityEma * (limit - level).coerceAtLeast(0) / 100f
@@ -199,7 +224,7 @@ object ChargeMonitor {
                 context,
                 DiagRow(
                     tMs = now,
-                    screenOn = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: false,
+                    screenOn = screenOn,
                     plugged = plugged,
                     status = status,
                     tempTenthsC = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1,
@@ -232,6 +257,7 @@ object ChargeMonitor {
                     currentEvent = intent?.getIntExtra("current_event", -1) ?: -1,
                     miscEvent = intent?.getIntExtra("misc_event", -1) ?: -1,
                     powerSharing = intent?.getBooleanExtra("power_sharing", false) ?: false,
+                    plateauMa = plateau,
                 )
             )
         }
@@ -259,6 +285,9 @@ object ChargeMonitor {
 
     private fun startSession(context: Context, now: Long, level: Int, plugged: Int) {
         sinceStart = 0
+        capacitySaved = false
+        lowStreak = 0
+        plateauWindow.clear()
         currentWindow.clear(); voltageWindow.clear(); samples.clear()
         peak = 0f; peakTime = 0L; peakMa = 0f; sessionStart = now; capacityEma = 0f
         invalidStreak = 0; rejectedTotal = 0; notChargingSince = 0L
@@ -273,6 +302,7 @@ object ChargeMonitor {
     }
 
     private fun finishSession(context: Context) {
+        if (capacityEma > 0f && lastLevel >= 30) Prefs.setCapacityMah(context, capacityEma)
         val duration = lastTime - sessionStart
         if (duration < MIN_SAVE_MS || countW < MIN_SAVE_SAMPLES) return
         val buckets = List(ChargeMath.BUCKETS) { if (bucketCnt[it] >= 3) bucketSum[it] / bucketCnt[it] else 0f }

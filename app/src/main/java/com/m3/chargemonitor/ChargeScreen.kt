@@ -241,9 +241,9 @@ private fun StatCard(label: String, value: String, unit: String, sub: String, mo
 private fun EtaCard(s: ChargeState) {
     val cs = MaterialTheme.colorScheme
     val now = System.currentTimeMillis()
-    // Cahier des charges 4.4 : l'estimation de l'app est affichée ; celle d'Android sert de repli.
-    val eta = s.etaMs ?: s.androidEtaMs
-    val fromAndroid = s.etaMs == null && s.androidEtaMs != null
+    // Android en principal tant que le modèle de l'app n'est pas validé ; l'estimation de l'app prend le relais sinon.
+    val eta = s.displayEtaMs
+    val fromAndroid = s.displayEtaFromAndroid
     val value = when {
         !s.charging -> "Pas de charge"
         eta != null -> Format.clock(now + eta)
@@ -254,18 +254,21 @@ private fun EtaCard(s: ChargeState) {
         !s.charging && s.full -> "Batterie pleine"
         !s.charging && s.plugged -> "Chargeur branché, mais la batterie ne charge pas (protection de batterie ou batterie pleine ?)"
         !s.charging -> "Branche un chargeur pour démarrer la mesure"
-        fromAndroid -> "Estimation Android (mesures insuffisantes)"
         else -> buildList {
-            val low = s.etaMinMs
-            val high = s.etaMs
-            if (low != null && high != null && high - low > 10 * 60_000L) {
-                add("entre ${Format.clock(now + low)} et ${Format.clock(now + high)}")
+            if (fromAndroid) {
+                add("estimation Android")
+                s.etaMs?.let { add("app : ${Format.clock(now + it)}") }
+            } else if (eta != null) {
+                add("estimation de l'app (non validée)")
+                val low = s.etaMinMs
+                val high = s.etaMs
+                if (low != null && high != null && high - low > 10 * 60_000L) {
+                    add("entre ${Format.clock(now + low)} et ${Format.clock(now + high)}")
+                }
+                if (s.etaLearned) add("affinée par ${s.learnedSessions} session" + if (s.learnedSessions > 1) "s" else "")
             }
             if (s.paused) add("charge en pause" + if (s.tempC10 > 0) " (batterie à ${"%.1f".format(s.tempC10 / 10f)} °C)" else "")
             if (s.chargeLimit < 100) add("jusqu'à ta limite de ${s.chargeLimit} %")
-            if (s.etaLearned) add("affinée par ${s.learnedSessions} session" + if (s.learnedSessions > 1) "s" else "")
-            s.androidEtaMs?.let { add("Android indique ${Format.clock(now + it)}") }
-            if (s.level < 84 && !s.etaLearned && !s.paused) add("ralentissement prévu vers 84 %")
         }.joinToString(" · ").ifEmpty { "Calcul en cours" }
     }
     Surface(

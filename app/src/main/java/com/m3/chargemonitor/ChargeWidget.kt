@@ -37,7 +37,7 @@ class ChargeWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.w_power, if (s.charging) "${Format.watts(s.watts)} W" else "0,0 W")
             val sub = when {
                 !s.charging -> if (s.plugged) "Aucune charge en cours" else "Branche un chargeur"
-                s.etaMs != null -> "Fin à ${Format.clock(now + s.etaMs)} · pic ${Format.watts(s.peakWatts)} W"
+                s.displayEtaMs != null -> "Fin à ${Format.clock(now + s.displayEtaMs!!)} · pic ${Format.watts(s.peakWatts)} W"
                 else -> "Pic ${Format.watts(s.peakWatts)} W"
             }
             v.setTextViewText(R.id.w_sub, sub)

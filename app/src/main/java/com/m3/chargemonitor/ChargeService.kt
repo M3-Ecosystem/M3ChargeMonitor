@@ -121,7 +121,7 @@ class ChargeService : Service() {
         val text: String
         if (s.charging) {
             title = if (s.watts > 0f) "${Format.watts(s.watts)} W · ${s.level} %" else "Mesure en cours…"
-            text = s.etaMs?.let { "Fin estimée à ${Format.clock(System.currentTimeMillis() + it)}" } ?: "Fin estimée : calcul…"
+            text = s.displayEtaMs?.let { "Fin estimée à ${Format.clock(System.currentTimeMillis() + it)}" } ?: "Fin estimée : calcul…"
         } else {
             title = when {
                 s.full -> "Batterie pleine"
