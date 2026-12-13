@@ -42,9 +42,6 @@ object ChargeMonitor {
     /** Un courant inférieur à cette part du pic de la session est vu comme une pause, pas comme le plafond du chargeur. */
     private const val PLATEAU_FLOOR = 0.4f
 
-    /** Nombre minimal de sessions pour utiliser le profil appris. */
-    private const val MIN_PROFILE_SESSIONS = 2
-
     private val _state = MutableStateFlow(ChargeState())
     val state: StateFlow<ChargeState> = _state.asStateFlow()
 
@@ -78,8 +75,11 @@ object ChargeMonitor {
     private var countW = 0
     private val bucketSum = FloatArray(ChargeMath.BUCKETS)
     private val bucketCnt = IntArray(ChargeMath.BUCKETS)
-    private var profile: FloatArray? = null
-    private var profileSessions = 0
+    private var tailTable = ChargeMath.DEFAULT_TAIL_MIN.copyOf()
+    private var tailSessions = 0
+    private val levelTime = LongArray(101)
+    private var ccMah = 0f
+    private var lastIntegrateMs = 0L
 
     @Synchronized
     fun sample(context: Context) {
@@ -142,7 +142,8 @@ object ChargeMonitor {
         val paused = accepted && avgMa < 100f
         val screenOn = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: false
         // Plafond du chargeur : courant stable observé (médiane sur ≈ 3 minutes), insensible aux creux brefs.
-        if (accepted && avgMa >= 100f) {
+        // Écran allumé, le téléphone consomme une partie du courant : on ne s'en sert pas pour estimer le plafond.
+        if (accepted && avgMa >= 100f && !screenOn) {
             if (peakMa == 0f || avgMa >= PLATEAU_FLOOR * peakMa) {
                 plateauWindow.addLast(avgMa); if (plateauWindow.size > PLATEAU_SAMPLES) plateauWindow.removeFirst()
                 lowStreak = 0
@@ -154,6 +155,12 @@ object ChargeMonitor {
         val plateau = if (plateauWindow.size >= 10) plateauWindow.sorted()[plateauWindow.size / 2] else avgMa
 
         lastLevel = level; lastTime = now
+        // Phase stable : mAh réellement injectés, pour calibrer le rapport mAh par % de cette session.
+        val dtSec = ((now - lastIntegrateMs) / 1000f).coerceIn(0f, 10f)
+        lastIntegrateMs = now
+        if (accepted && level < ChargeMath.TAIL_START) ccMah += avgMa * dtSec / 3600f
+        // Instant où chaque niveau est atteint (le niveau de départ est ignoré : on ne sait pas depuis quand il durait).
+        if (level != startLevel && levelTime[level] == 0L) levelTime[level] = now
         if (accepted) {
             samples.add(Sample(now, watts))
             if (samples.size > MAX_SAMPLES) samples.removeAt(0)
@@ -179,12 +186,15 @@ object ChargeMonitor {
         }
         val androidEta = bm.computeChargeTimeRemaining().takeIf { it > 0 }
 
-        // --- Estimation de fin : modèle appris (si assez de sessions) ou modèle générique ---
+        // --- Estimation de fin : phase stable calibrée sur la session + fin de charge apprise par niveau ---
         val limit = Prefs.chargeLimit(context)
-        val learned = if (profileSessions >= MIN_PROFILE_SESSIONS) {
-            profile?.let { ChargeMath.etaFromProfile(level, capacityEma, plateau, it, limit) }
-        } else null
-        var eta = learned ?: ChargeMath.etaMs(level, capacityEma, avgMa, limit)
+        val ccDelta = minOf(level, ChargeMath.TAIL_START) - startLevel
+        val mahPerPercent = if (startLevel < ChargeMath.TAIL_START && ccDelta >= 4 && ccMah > 0f) ccMah / ccDelta
+        else capacityEma / 100f * ChargeMath.K_DEFAULT_PCT
+        val elapsedAtLevelMin = if (levelTime[level] > 0L) (now - levelTime[level]) / 60000f else -1f
+        val hybrid = ChargeMath.etaHybrid(level, plateau, mahPerPercent, limit, tailTable, elapsedAtLevelMin)
+        val learned = hybrid != null && tailSessions > 0
+        var eta = hybrid ?: ChargeMath.etaMs(level, capacityEma, avgMa, limit)
         val remainingMah = capacityEma * (limit - level).coerceAtLeast(0) / 100f
         // Borne physique : on ne peut pas finir plus vite qu'au courant maximal déjà observé pendant cette session.
         val floor = if (peakMa >= 100f && level < 100) (remainingMah / peakMa * 3_600_000f).toLong() else null
@@ -212,8 +222,8 @@ object ChargeMonitor {
             etaMs = eta,
             etaMinMs = etaMin,
             androidEtaMs = androidEta,
-            etaLearned = learned != null,
-            learnedSessions = if (learned != null) profileSessions else 0,
+            etaLearned = learned,
+            learnedSessions = if (learned) tailSessions else 0,
             samples = samples.toList(),
             sessionStartMs = sessionStart,
         )
@@ -244,7 +254,7 @@ object ChargeMonitor {
                     appPeakW = peak,
                     appCapacityMah = capacityEma,
                     appEtaMs = eta ?: -1L,
-                    appEtaLearned = learned != null,
+                    appEtaLearned = learned,
                     serviceRunning = serviceRunning,
                     sampleValid = reading == CurrentReading.VALID || reading == CurrentReading.PAUSED,
                     sampleUsed = accepted,
@@ -258,6 +268,7 @@ object ChargeMonitor {
                     miscEvent = intent?.getIntExtra("misc_event", -1) ?: -1,
                     powerSharing = intent?.getBooleanExtra("power_sharing", false) ?: false,
                     plateauMa = plateau,
+                    mahPerPercent = mahPerPercent,
                 )
             )
         }
@@ -295,9 +306,10 @@ object ChargeMonitor {
         sumW = 0.0; countW = 0
         bucketSum.fill(0f); bucketCnt.fill(0)
         sessionLabel = Prefs.label(context)
-        val loaded = runCatching { SessionStore.get(context).profile(sessionLabel) }.getOrNull()
-        profile = loaded?.first
-        profileSessions = loaded?.second ?: 0
+        levelTime.fill(0L); ccMah = 0f; lastIntegrateMs = now
+        val loaded = runCatching { SessionStore.get(context).tailProfile() }.getOrNull()
+        tailTable = loaded?.first ?: ChargeMath.DEFAULT_TAIL_MIN.copyOf()
+        tailSessions = loaded?.second ?: 0
         wasCharging = true
     }
 
@@ -306,6 +318,12 @@ object ChargeMonitor {
         val duration = lastTime - sessionStart
         if (duration < MIN_SAVE_MS || countW < MIN_SAVE_SAMPLES) return
         val buckets = List(ChargeMath.BUCKETS) { if (bucketCnt[it] >= 3) bucketSum[it] / bucketCnt[it] else 0f }
+        // Minutes passées à chaque niveau de 80 % à 99 % ; une durée anormale (pause, débranchement) est ignorée.
+        val tail = List(ChargeMath.DEFAULT_TAIL_MIN.size) { i ->
+            val l = ChargeMath.TAIL_START + i
+            val d = if (levelTime[l] > 0L && levelTime[l + 1] > 0L) (levelTime[l + 1] - levelTime[l]) / 60_000f else 0f
+            if (d in 0.2f..15f) d else 0f
+        }
         val record = SessionRecord(
             startMs = sessionStart,
             endMs = lastTime,
@@ -317,6 +335,7 @@ object ChargeMonitor {
             plug = plugType,
             buckets = buckets,
             curve = downsample(samples.map { it.watts }, CURVE_POINTS),
+            tail = tail,
         )
         runCatching { SessionStore.get(context).insert(record) }
     }

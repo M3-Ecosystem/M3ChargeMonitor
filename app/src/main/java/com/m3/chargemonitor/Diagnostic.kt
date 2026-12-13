@@ -70,6 +70,7 @@ class DiagRow(
     val miscEvent: Int,
     val powerSharing: Boolean,
     val plateauMa: Float,
+    val mahPerPercent: Float,
 ) {
     private fun f(v: Float) = String.format(Locale.US, "%.2f", v)
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -80,7 +81,7 @@ class DiagRow(
         maxChargingCurrentUa, maxChargingVoltageUv, androidEtaMs,
         f(appCurrentMa), f(appSmoothedMa), f(appWatts), f(appPeakW), f(appCapacityMah), appEtaMs, b(appEtaLearned), b(serviceRunning),
         b(sampleValid), b(sampleUsed), rejectReason, rejectedTotal, chargeType, b(hvCharger), chargerType,
-        protection, currentEvent, miscEvent, b(powerSharing), f(plateauMa),
+        protection, currentEvent, miscEvent, b(powerSharing), f(plateauMa), f(mahPerPercent),
     ).joinToString(",")
 }
 
@@ -100,7 +101,7 @@ object Diagnostic {
         "max_chg_current_ua", "max_chg_voltage_uv", "android_eta_ms",
         "app_current_ma", "app_current_smooth_ma", "app_watts", "app_peak_w", "app_capacity_mah", "app_eta_ms", "app_eta_learned", "service_running",
         "sample_valid", "sample_used", "reject_reason", "rejected_total", "charge_type", "hv_charger", "charger_type",
-        "protection", "current_event", "misc_event", "power_sharing", "plateau_ma",
+        "protection", "current_event", "misc_event", "power_sharing", "plateau_ma", "mah_per_pct",
     ).joinToString(",")
 
     private val _state = MutableStateFlow(DiagState())

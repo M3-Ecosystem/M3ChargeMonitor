@@ -6,18 +6,20 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Historique des sessions de charge (SQLite natif : pas de dépendance, APK léger). */
-class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sessions.db", null, 1) {
+class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "sessions.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE sessions(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER, end_ms INTEGER, " +
                 "start_level INTEGER, end_level INTEGER, peak_w REAL, avg_w REAL, " +
-                "label TEXT, plug INTEGER, buckets TEXT, curve TEXT)"
+                "label TEXT, plug INTEGER, buckets TEXT, curve TEXT, tail TEXT)"
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE sessions ADD COLUMN tail TEXT")
+    }
 
     fun insert(r: SessionRecord): Long {
         val v = ContentValues().apply {
@@ -26,6 +28,7 @@ class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "se
             put("peak_w", r.peakW); put("avg_w", r.avgW)
             put("label", r.label); put("plug", r.plug)
             put("buckets", r.buckets.joinToString(",")); put("curve", r.curve.joinToString(","))
+            put("tail", r.tail.joinToString(","))
         }
         return writableDatabase.insert("sessions", null, v)
     }
@@ -49,18 +52,22 @@ class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "se
     }
 
     /**
-     * Profil d'acceptation de la batterie : pour chaque tranche de 5 %, le courant moyen le plus élevé observé
-     * sur les 10 dernières sessions (toutes sources confondues). Une source faible ou une pause ne peut donc pas
-     * abaisser le profil : le plafond du chargeur est géré à part. Retourne le profil et le nombre de sessions.
+     * Durées de fin de charge : pour chaque niveau de 80 % à 99 %, médiane des minutes mesurées sur les 10 dernières
+     * sessions, avec les valeurs par défaut comptées comme une session. Retourne le profil et le nombre de sessions
+     * qui ont fourni des mesures.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun profile(label: String): Pair<FloatArray, Int> {
+    fun tailProfile(): Pair<FloatArray, Int> {
         val rows = query("SELECT * FROM sessions ORDER BY start_ms DESC LIMIT 10", emptyArray())
-        val p = FloatArray(ChargeMath.BUCKETS)
-        rows.forEach { r ->
-            r.buckets.forEachIndexed { i, ma -> if (i < ChargeMath.BUCKETS && ma > p[i]) p[i] = ma }
+        val withTail = rows.filter { r -> r.tail.any { it > 0f } }
+        val out = FloatArray(ChargeMath.DEFAULT_TAIL_MIN.size) { i ->
+            val values = ArrayList<Float>()
+            values.add(ChargeMath.DEFAULT_TAIL_MIN[i])
+            withTail.forEach { r -> r.tail.getOrNull(i)?.takeIf { it > 0f }?.let { values.add(it) } }
+            values.sort()
+            val n = values.size
+            if (n % 2 == 1) values[n / 2] else (values[n / 2 - 1] + values[n / 2]) / 2f
         }
-        return p to rows.size
+        return out to withTail.size
     }
 
     private fun query(sql: String, args: Array<String>): List<SessionRecord> {
@@ -80,6 +87,7 @@ class SessionStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "se
                         plug = c.getInt(c.getColumnIndexOrThrow("plug")),
                         buckets = parse(c.getString(c.getColumnIndexOrThrow("buckets"))),
                         curve = parse(c.getString(c.getColumnIndexOrThrow("curve"))),
+                        tail = parse(c.getString(c.getColumnIndexOrThrow("tail"))),
                     )
                 )
             }

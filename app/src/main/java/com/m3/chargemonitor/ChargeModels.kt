@@ -57,6 +57,8 @@ data class SessionRecord(
     val buckets: List<Float>,
     /** Courbe de puissance réduite (≈ 60 points, en watts). */
     val curve: List<Float>,
+    /** Minutes passées à chaque niveau de 80 % à 99 % (0 si inconnu). */
+    val tail: List<Float> = emptyList(),
 ) {
     val durationMs get() = endMs - startMs
 }
