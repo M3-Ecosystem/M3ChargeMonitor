@@ -42,6 +42,9 @@ object ChargeMonitor {
     /** Un courant inférieur à cette part du pic de la session est vu comme une pause, pas comme le plafond du chargeur. */
     private const val PLATEAU_FLOOR = 0.4f
 
+    /** En dessous de cette part du pic, le courant est un quasi arrêt : le plafond n'est jamais recalé dessus. */
+    private const val PLATEAU_RECENTER_MIN = 0.2f
+
     private val _state = MutableStateFlow(ChargeState())
     val state: StateFlow<ChargeState> = _state.asStateFlow()
 
@@ -64,6 +67,7 @@ object ChargeMonitor {
     private val plateauWindow = ArrayDeque<Float>()
     private var capacitySaved = false
     private var lowStreak = 0
+    private var lastPlateau = 0f
 
     // Suivi de la session pour l'historique et l'apprentissage
     private var startLevel = 0
@@ -147,12 +151,22 @@ object ChargeMonitor {
             if (peakMa == 0f || avgMa >= PLATEAU_FLOOR * peakMa) {
                 plateauWindow.addLast(avgMa); if (plateauWindow.size > PLATEAU_SAMPLES) plateauWindow.removeFirst()
                 lowStreak = 0
-            } else if (++lowStreak > PLATEAU_SAMPLES) {
-                // Le courant reste bas depuis plus de 3 minutes : nouveau régime (autre chargeur), on se recale.
-                plateauWindow.clear(); plateauWindow.addLast(avgMa); lowStreak = 0
+            } else if (avgMa >= PLATEAU_RECENTER_MIN * peakMa) {
+                if (++lowStreak > PLATEAU_SAMPLES) {
+                    // Le courant reste bas depuis plus de 3 minutes mais pas à zéro : autre chargeur, on se recale.
+                    plateauWindow.clear(); plateauWindow.addLast(avgMa); lowStreak = 0
+                }
+            } else {
+                lowStreak = 0 // quasi arrêt (chaleur, pause) : on garde le dernier plafond connu
             }
         }
-        val plateau = if (plateauWindow.size >= 10) plateauWindow.sorted()[plateauWindow.size / 2] else avgMa
+        val plateau = when {
+            plateauWindow.size >= 10 -> plateauWindow.sorted()[plateauWindow.size / 2].also { lastPlateau = it }
+            lastPlateau > 0f -> lastPlateau
+            // Pas encore de mesure écran éteint : le pic de la session est une meilleure base que le courant du moment.
+            peakMa > 0f -> peakMa
+            else -> avgMa
+        }
 
         lastLevel = level; lastTime = now
         // Phase stable : mAh réellement injectés, pour calibrer le rapport mAh par % de cette session.
@@ -298,6 +312,7 @@ object ChargeMonitor {
         sinceStart = 0
         capacitySaved = false
         lowStreak = 0
+        lastPlateau = 0f
         plateauWindow.clear()
         currentWindow.clear(); voltageWindow.clear(); samples.clear()
         peak = 0f; peakTime = 0L; peakMa = 0f; sessionStart = now; capacityEma = 0f
