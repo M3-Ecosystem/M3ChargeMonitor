@@ -11,6 +11,9 @@ import android.content.Intent
  * Chaque étape est notée dans un journal affiché dans l'app.
  */
 object AutoStart {
+    /** Canal de la notification de veille : discret par défaut, l'utilisateur peut le désactiver depuis les réglages Android. */
+    const val WATCH_CHANNEL = "watch_quiet"
+
     fun log(context: Context, message: String) {
         Prefs.setAutoLog(context, "${Format.clock(System.currentTimeMillis())} · $message")
     }

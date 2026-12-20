@@ -89,6 +89,17 @@ private fun requestBatteryExemption(context: Context) {
     }
 }
 
+/** Ouvre les réglages Android de la catégorie « Veille » pour que l'utilisateur puisse la désactiver. */
+private fun openWatchChannelSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, AutoStart.WATCH_CHANNEL)
+        )
+    }
+}
+
 @Composable
 private fun AppRoot() {
     val ctx = LocalContext.current
@@ -155,6 +166,7 @@ private fun AppRoot() {
                     autoLog = autoLog,
                     batteryExempt = batteryExempt,
                     onRequestExemption = { requestBatteryExemption(ctx) },
+                    onHideNotification = { openWatchChannelSettings(ctx) },
                 )
                 1 -> HistoryScreen(sessions) { selected = it; confirmDelete = false }
                 else -> CompareScreen(sessions)

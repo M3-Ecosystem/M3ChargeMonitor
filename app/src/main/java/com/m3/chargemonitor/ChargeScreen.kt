@@ -50,6 +50,7 @@ fun ChargeScreen(
     autoLog: String,
     batteryExempt: Boolean,
     onRequestExemption: () -> Unit,
+    onHideNotification: () -> Unit,
 ) {
     ScreenFrame("M3 Charge Monitor") {
         Hero(s)
@@ -77,7 +78,7 @@ fun ChargeScreen(
         Spacer(Modifier.height(12.dp))
         GraphCard(s)
         Spacer(Modifier.height(12.dp))
-        AutoStartCard(autoStart, onAutoStart, autoLog, batteryExempt, onRequestExemption)
+        AutoStartCard(autoStart, onAutoStart, autoLog, batteryExempt, onRequestExemption, onHideNotification)
         Spacer(Modifier.height(12.dp))
         DiagnosticCard() // TEMPORAIRE : à retirer après vérification
     }
@@ -111,6 +112,7 @@ private fun AutoStartCard(
     log: String,
     exempt: Boolean,
     onRequestExemption: () -> Unit,
+    onHideNotification: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surfaceContainer, contentColor = cs.onSurface, shape = ReadYouShape.card, modifier = Modifier.fillMaxWidth()) {
@@ -136,6 +138,12 @@ private fun AutoStartCard(
                 }
                 Text(
                     if (log.isEmpty()) "Dernier événement : aucun" else "Dernier événement : $log",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+                TextButton(onClick = onHideNotification) { Text("Masquer la notification de veille") }
+                Text(
+                    "Android impose une notification tant que l'app surveille le chargeur. Dans la page qui s'ouvre, " +
+                        "désactive « Veille » : la surveillance continue et la notification de charge reste visible.",
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                 )
             }
