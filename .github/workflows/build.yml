@@ -3,7 +3,6 @@ name: Build APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
@@ -51,8 +50,15 @@ jobs:
             echo "Pas de keystore : signature debug."
           fi
 
+      - name: Calculer la version
+        id: version
+        run: |
+          BASE=$(grep -oP 'val baseVersion = "\K[^"]+' app/build.gradle.kts)
+          echo "name=${BASE}-b${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Compiler
         env:
+          BUILD_NUMBER: ${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -61,19 +67,25 @@ jobs:
       - name: Nommer et mesurer l'APK
         run: |
           mkdir -p dist
-          NAME="M3ChargeMonitor-${GITHUB_REF_NAME//\//-}.apk"
+          NAME="M3ChargeMonitor-v${{ steps.version.outputs.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "dist/$NAME"
           SIZE=$(du -h "dist/$NAME" | cut -f1)
           echo "### APK : $NAME ($SIZE)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publier l'APK (artefact)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: apk
+          name: M3ChargeMonitor-v${{ steps.version.outputs.name }}
           path: dist/*.apk
 
-      - name: Publier la release (tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publier une release numérotée
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: m3chargemonitor-v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: M3 Charge Monitor v${{ steps.version.outputs.name }}
+          generate_release_notes: true
           files: dist/*.apk
+          fail_on_unmatched_files: true

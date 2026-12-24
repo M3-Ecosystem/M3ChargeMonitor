@@ -12,8 +12,12 @@ android {
         applicationId = "com.m3.chargemonitor"
         minSdk = 30
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.1.10-diag"
+        // Version written by hand. CI adds its build number, so every APK has its own
+        // increasing versionCode and a name like "0.1.10-diag-b25".
+        val baseVersion = "0.1.10-diag"
+        val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull()
+        versionCode = buildNumber?.let { 1000 + it } ?: 12
+        versionName = if (buildNumber != null) "$baseVersion-b$buildNumber" else baseVersion
         // Poids : on ne garde que le français et l'anglais des bibliothèques.
         androidResources { localeFilters += listOf("fr", "en") }
     }
